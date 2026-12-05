@@ -27,7 +27,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: eph
-          key: eph-v1-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
+          key: eph-v2-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
       - name: Download ephemerides
         if: steps.eph.outputs.cache-hit != 'true'
         run: |
@@ -35,7 +35,7 @@ jobs:
           curl -fL --retry 5 -o eph/linux_p1550p2650.440 https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440
           curl -fL --retry 5 -o eph/sb441-n16.bsp https://ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp
           curl -fL --retry 5 -o eph/de440s.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
-          curl -fL --retry 5 -o eph/de421.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de421.bsp
+          curl -fL --retry 5 -o eph/de421.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/a_old_versions/de421.bsp
       - name: DE421 path used by the N-body code and by the Sun/Earth fallbacks
         run: |
           sudo mkdir -p /home/claude/eph
