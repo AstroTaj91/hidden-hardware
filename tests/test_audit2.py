@@ -81,7 +81,7 @@ def _run_main(tmp_path, monkeypatch, ctl_km, argv=()):
         d, covs, n, seed, i, disc, sm = a
         rows = [{"jcat": d["jcat"], "dep_jd": d["jd"], "class": c, "mode": m,
                  "years_back": (disc[0] - d["jd"]) / 365.25, "recovered": True, "frac_depart": 1.0,
-                 "control_min_dist_km": ctl_km[m]} for c in E.CLASSES for m in E.MODES]
+                 "control_min_dist_km": ctl_km.get(m, ctl_km["with_srp"])} for c in E.CLASSES for m in E.MODES]  # srp_fitted control = true A/m, as with_srp
         return {"dep": d, "status": "ok", "rows": rows, "seconds": 0.0, "vinf_kms": 2.0, "ep": disc[0]}
     monkeypatch.setattr(E, "process_object", fake_process)
     E.main(["--workers", "1", "--out", str(tmp_path), *argv])

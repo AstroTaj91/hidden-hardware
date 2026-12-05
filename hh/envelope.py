@@ -59,7 +59,10 @@ LABELS = ("e", "q", "tp", "node", "peri", "i")
 COV_NAMES = ("e", "q", "tp", "om", "w", "i")      # the same six, as named in orbit.covariance.elements
 CLASSES = {"days": (3, 10), "month": (20, 45), "year": (300, 800), "multi-year": (2000, 1e9)}
 BINS = [(0, 5), (5, 15), (15, 30), (30, 67)]
-MODES = ("gravity_only", "with_srp")
+MODES = ("gravity_only", "with_srp", "srp_fitted")
+AM_REL = {"month": 0.30, "year": 0.10, "multi-year": 0.10}      # A8: relative A/m error of a fit; days: unknown
+N_DECOYS = 10                                                   # A8: decoy dates per object
+DECOY_GAP = 30.0                                                # A8: days kept clear of departure and discovery
 
 
 # ------------------------------------------------------------------ time helpers
@@ -345,6 +348,52 @@ def back_integrate(ep, states, dep_jd, srp):
     return T, D
 
 
+def decoy_dates(dep_jd, ep, seed, gidx):
+    """A8: N_DECOYS dates uniform in [dep + 30 d, ep - 30 d] (none if that span is empty)."""
+    lo, hi = dep_jd + DECOY_GAP, ep - DECOY_GAP
+    if hi <= lo:
+        return []
+    return sorted(np.random.default_rng([seed, 7, gidx]).uniform(lo, hi, N_DECOYS).tolist())
+
+
+def fitted_betas(layout, n_clones, n_total, seed, gidx):
+    """A8 srp_fitted: per-particle beta. Control: true. Days: estimate and clones each U(0, 2*BETA) (A/m unknown).
+    Month / year / multi-year: estimate = truth*(1 + s*z), clones = estimate*(1 + s*z_i), clipped at 0."""
+    b = np.full(n_total, BETA)
+    for ci, cls in enumerate(CLASSES):
+        r = np.random.default_rng([seed, 5, gidx, ci])
+        s0 = layout[cls]
+        if cls == "days":
+            vals = r.uniform(0.0, 2.0 * BETA, 1 + n_clones)
+        else:
+            sig = AM_REL[cls]
+            est = BETA * (1.0 + sig * r.standard_normal())
+            vals = np.concatenate([[est], est * (1.0 + sig * r.standard_normal(n_clones))])
+        b[s0: s0 + 1 + n_clones] = np.clip(vals, 0.0, None)
+    return b.tolist()
+
+
+def a2_grid(ep, dep_jd):
+    """Exactly the backward sample times I.run_back uses for windows=[(dep, dep + 1)] (A2), so the A2 modes see the
+    same samples as run 47564761592."""
+    g, t, w0, w1 = [], ep, dep_jd, dep_jd + 1.0
+    while t > dep_jd:
+        inwin = w0 - 2 <= t <= w1 + 2
+        t = max(t - (FINE if inwin else 2.0), dep_jd)
+        g.append(t)
+    return g
+
+
+def envelope_grid(ep, dep_jd, decoys):
+    """A2 grid plus FINE samples over each decoy day [d, d + 1] (extra output times only: ASSIST interpolates, so
+    the trajectory at the A2 times does not depend on them)."""
+    g = set(a2_grid(ep, dep_jd))
+    n = int(round(1.0 / FINE))
+    for d in decoys:
+        g.update(d + k * FINE for k in range(n + 1))
+    return sorted(g, reverse=True)
+
+
 def process_object(args):
     dep, covs, n_clones, seed, obj_index, disc, speed_mode = args
     t0 = time.time()
@@ -373,11 +422,17 @@ def process_object(args):
         layout[cls] = len(states)
         rejected[cls] = rj + rj2
         states += [elements_to_state(x, ep) for x in [est] + clones]
-    out, tout = {}, {}
+    decoys = decoy_dates(dep_jd, ep, seed, dep["gidx"])
+    grid = envelope_grid(ep, dep_jd, decoys)
+    fb = fitted_betas(layout, n_clones, len(states), seed, dep["gidx"])
+    out, tout, dec = {}, {}, {}
     for mode in MODES:
-        T, D = back_integrate(ep, states, dep_jd, mode == "with_srp")
+        betas = None if mode == "gravity_only" else ([BETA] * len(states) if mode == "with_srp" else fb)
+        T, D, _ = I._integrate(ep, states, grid, betas)
+        T = np.asarray(T)
         out[mode] = window_min_km(T, D, dep_jd)
         tout[mode] = ~np.all(np.isfinite(D), axis=0)          # A6: particle ran out of its wall-clock budget
+        dec[mode] = [window_min_km(T, D, d) for d in decoys]     # A8: same rule on each decoy day
     for ci, cls in enumerate(CLASSES):
         cov = covs[cls][obj_index % len(covs[cls])]
         s = layout[cls]
@@ -385,6 +440,7 @@ def process_object(args):
             dm = out[mode]
             cl = dm[s + 1: s + 1 + n_clones]
             frac = float(np.mean(cl < THRESH_KM))
+            hits = sum(1 for dd in dec[mode] if np.mean(dd[s + 1: s + 1 + n_clones] < THRESH_KM) >= RECOVER_FRAC)
             res["rows"].append({
                 "jcat": dep["jcat"], "name": dep["name"], "era": dep["era"], "dep_jd": dep_jd,
                 "dep_date": utc_iso(dep_jd), "disc_jd": ep, "disc_date": utc_iso(ep),
@@ -395,7 +451,9 @@ def process_object(args):
                 "control_min_dist_km": float(dm[0]), "n_clones": n_clones,
                 "n_timeout": int(tout[mode][s + 1: s + 1 + n_clones].sum()),
                 "control_timeout": bool(tout[mode][0]), "n_rejected_draws": rejected[cls],
-                "vinf_kms": ts["vinf_kms"], "pass_au": dpass})
+                "vinf_kms": ts["vinf_kms"], "pass_au": dpass,
+                "n_decoys": len(decoys), "decoy_hits": hits,
+                "am_est": (fb[s] / BETA * 0.01) if mode == "srp_fitted" else (0.01 if mode == "with_srp" else 0.0)})
     res["seconds"] = time.time() - t0
     return res
 
@@ -465,11 +523,15 @@ def make_cells(rows, passed=None):
                 sel = [r for r in rows if r["mode"] == m and r["class"] == c and bin_of(r["years_back"]) == k]
                 n, rec = len(sel), sum(1 for r in sel if r["recovered"])
                 n_to = sum(int(float(r.get("n_timeout", 0) or 0)) for r in sel)
+                fa_h = sum(int(float(r.get("decoy_hits", 0) or 0)) for r in sel)       # A8
+                fa_n = sum(int(float(r.get("n_decoys", 0) or 0)) for r in sel)
                 n_cl = sum(int(float(r.get("n_clones", 0) or 0)) for r in sel)
                 too_many = n_cl > 0 and n_to * 20 > n_cl          # A6: > 5 % of a cell's clones timed out
                 col = colour(n, rec) if (passed is None or passed.get(m, True)) else "uncoloured"
                 cells[m][c][f"{lo}-{hi}"] = {"n": n, "recovered": rec, "rate": (rec / n if n else None),
                                               "clones_timed_out": n_to,
+                                              "decoy_hits": fa_h, "decoys": fa_n,
+                                              "false_alarm_rate": (fa_h / fa_n if fa_n else None),
                                               "colour": "uncoloured" if too_many else col,
                                               **({"note": "A6: >5% of clones timed out"} if too_many else {}),
                                               **({"label": "model-mismatch mode"} if m == "gravity_only" else {})}

@@ -68,3 +68,51 @@ def test_combine_reports_the_shards_backend():
     import inspect
     src = inspect.getsource(E.combine)
     assert '_shard_backend' in src and 'summary["backend"]' in src
+
+
+# ------------------------------------------------------------------ A8
+def test_a2_grid_matches_run_back_exactly(monkeypatch):
+    seen = {}
+    def spy(ep, states, grid, betas=None):
+        seen["g"] = list(grid); n = len(grid)
+        return np.array(grid), np.zeros((n, 1)), np.zeros((n, 1))
+    monkeypatch.setattr(I, "_integrate", spy)
+    ep, dep = 2451000.5, 2449000.25
+    I.run_back(ep, [None], dep, sample_dt=E.FINE, windows=[(dep, dep + 1.0)])
+    assert seen["g"] == E.a2_grid(ep, dep)
+
+
+def test_envelope_grid_keeps_a2_times_and_adds_decoy_days():
+    ep, dep = 2451000.5, 2449000.25
+    dec = E.decoy_dates(dep, ep, 20261205, 3)
+    g = E.envelope_grid(ep, dep, dec)
+    assert set(E.a2_grid(ep, dep)) <= set(g) and g == sorted(g, reverse=True)
+    assert len(dec) == E.N_DECOYS and all(dep + 30 <= d <= ep - 30 for d in dec)
+    for d in dec:
+        assert any(abs(t - d) < 1e-9 for t in g) and any(abs(t - (d + 1.0)) < 1e-6 for t in g)
+
+
+def test_no_decoys_when_span_too_short():
+    assert E.decoy_dates(2450000.0, 2450059.0, 1, 1) == []
+
+
+def test_fitted_betas_rules():
+    n = 2000
+    layout, k = {}, 1
+    for c in E.CLASSES:
+        layout[c] = k; k += 1 + n
+    b = np.array(E.fitted_betas(layout, n, k, 20261205, 7))
+    assert b[0] == E.BETA                                            # control keeps the true A/m
+    days = b[layout["days"]: layout["days"] + 1 + n]
+    assert days.min() >= 0 and days.max() <= 2 * E.BETA and abs(days.mean() / E.BETA - 1) < 0.1
+    for c, sig in E.AM_REL.items():
+        v = b[layout[c] + 1: layout[c] + 1 + n] / b[layout[c]]
+        assert abs(v.std() - sig) < 0.15 * sig and (b[layout[c]: layout[c] + 1 + n] >= 0).all()
+    assert E.fitted_betas(layout, n, k, 20261205, 7) == b.tolist()    # reproducible
+
+
+def test_false_alarm_rate_in_cells():
+    rows = [{"mode": "with_srp", "class": "year", "years_back": 20.0, "recovered": True, "n_clones": 100,
+             "n_timeout": 0, "decoy_hits": h, "n_decoys": 10} for h in (0, 1, 0, 0, 0, 0, 0, 0, 0, 1)]
+    c = E.make_cells(rows)["with_srp"]["year"]["15-30"]
+    assert c["decoys"] == 100 and c["decoy_hits"] == 2 and abs(c["false_alarm_rate"] - 0.02) < 1e-12

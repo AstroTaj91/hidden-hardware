@@ -296,7 +296,7 @@ def test_objects_csv_is_checkpointed_and_resume_skips_finished_objects(tmp_path,
     monkeypatch.setattr(E, "process_object", proc)
     with pytest.raises(RuntimeError):
         E.main(["--workers", "1", "--out", str(tmp_path)])
-    assert (tmp_path / "objects.csv").read_text().count("J000") == 8 and "J002" not in (tmp_path / "objects.csv").read_text()
+    assert (tmp_path / "objects.csv").read_text().count("J000") == len(E.CLASSES) * len(E.MODES) and "J002" not in (tmp_path / "objects.csv").read_text()
     calls.clear()
     E.main(["--workers", "1", "--out", str(tmp_path), "--resume"])
     assert calls == ["J002", "J003"]                              # J000, J001 not recomputed
