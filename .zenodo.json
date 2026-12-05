@@ -1,12 +1,32 @@
 {
   "title": "Hidden Hardware: an open, pre-registered pipeline for testing whether catalogued near-Earth objects are lost rocket hardware",
   "upload_type": "software",
-  "creators": [{"name": "Sarin, Taj", "affiliation": "Tempus Innovation Corp."}],
+  "creators": [
+    {
+      "name": "Sarin, Taj",
+      "affiliation": "Tempus Innovation Corp.",
+      "orcid": "0009-0007-4277-7204"
+    }
+  ],
   "license": "MIT",
-  "keywords": ["near-Earth objects", "artificial objects", "rocket bodies", "orbit determination", "backward integration", "solar radiation pressure", "pre-registration", "REBOUND", "ASSIST"],
+  "keywords": [
+    "near-Earth objects",
+    "artificial objects",
+    "rocket bodies",
+    "orbit determination",
+    "backward integration",
+    "solar radiation pressure",
+    "pre-registration",
+    "REBOUND",
+    "ASSIST"
+  ],
   "description": "<p>Sweeps the near-Earth asteroid catalogue against the historical record of escape launches (GCAT heliocentric register, J. McDowell, CC BY 4.0) and tests candidate matches with a backward-integration departure test (ASSIST with JPL DE440, covariance clones, solar radiation pressure). Includes a pre-registered injection-recovery envelope test of how well a launch can be recovered as a function of observed arc length and years since launch.</p><p>Rules are pre-registered in PROTOCOL.md with dated amendments. Results are labelled T1 (quick survey), T2 (full model) or T3 (independently checked); nothing in this release is claimed as a discovery unless labelled T3.</p><p>Developed by Taj Sarin with AI assistance (Claude, Anthropic): code was written and audited with Claude models under a spec, build, independent audit and gate loop. All numbers are traceable to code and data in the repository.</p>",
   "related_identifiers": [
-    {"identifier": "https://github.com/AstroTaj91/hidden-hardware", "relation": "isSupplementTo", "scheme": "url"}
+    {
+      "identifier": "https://github.com/AstroTaj91/hidden-hardware",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
   ],
   "notes": "Prior work credited: Bill Gray (Project Pluto, Find_Orb, sat_id, pseudo-MPECs); JPL CNEOS; J. McDowell (GCAT); REBOUND (Rein et al.); ASSIST (Holman et al.)."
 }
