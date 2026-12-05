@@ -508,7 +508,7 @@ def provenance():
             return subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True, timeout=30).stdout.strip()
         except Exception:
             return ""
-    return {"python": platform.python_version(), "versions": ver, "ephemeris_sha256": eph,
+    return {"python": platform.python_version(), "backend": I.backend(), "versions": ver, "ephemeris_sha256": eph,
             "git_commit": os.environ.get("GITHUB_SHA") or git("rev-parse", "HEAD"),
             "git_dirty": bool(git("status", "--porcelain", "--", "hh", "tests")),
             "hh_backend": I.backend()}
@@ -639,6 +639,15 @@ def combine(x):
     summary = summarize(rows, P, len(expected), n_nopass, n_unbound, m0["borrowed"],
                         [g for g in x.gate_modes.split(",") if g], prov,
                         sum((s["seconds"] or 0.0) for s in shards), missing=missing)
+    # the backend is the SHARDS' (combine itself integrates nothing); older shards lack the field: infer from files
+    def _shard_backend(m):
+        pv = m["provenance"]
+        return pv.get("backend") or ("assist" if any(k.endswith(".440") for k in (pv.get("ephemeris_sha256") or {}))
+                                     else "nbody")
+    backs = {_shard_backend(m) for m in metas}
+    summary["backend"] = backs.pop() if len(backs) == 1 else "MIXED"
+    if summary["backend"] == "MIXED":
+        consistent = False
     if not consistent:
         summary["run_valid"] = False
         summary["run_status"] = "FAILED: shards ran with different commits, versions or ephemeris files"

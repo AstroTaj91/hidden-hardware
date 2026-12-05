@@ -62,3 +62,9 @@ def test_full_run_cannot_be_saved_with_failing_tests():
     assert "tests" in jobs["combine"]["needs"]
     gate = next(st for st in jobs["combine"]["steps"] if st.get("name", "").startswith("Fail unless"))
     assert 'needs.tests.outputs.passed }}" = "success"' in gate["run"]
+
+
+def test_combine_reports_the_shards_backend():
+    import inspect
+    src = inspect.getsource(E.combine)
+    assert '_shard_backend' in src and 'summary["backend"]' in src
