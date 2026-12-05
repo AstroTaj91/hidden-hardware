@@ -1,0 +1,138 @@
+name: t3-check
+# PROTOCOL A9: independent second integrator (hh/cowell.py) on the envelope's key cells of run 47573673458.
+# Results go to a NEW branch t3-check-<run_id>, never main.
+on:
+  workflow_dispatch:
+    inputs:
+      a8_branch:
+        description: "branch holding the A8 results"
+        default: "envelope-results-47573673458"
+permissions:
+  contents: write
+defaults:
+  run:
+    shell: bash
+env:
+  HH_BACKEND: assist
+  HH_EPH_PLANETS: ${{ github.workspace }}/eph/linux_p1550p2650.440
+  HH_EPH_ASTEROIDS: ${{ github.workspace }}/eph/sb441-n16.bsp
+  HH_DE440_SPK: ${{ github.workspace }}/eph/de440s.bsp
+  PYTHONPATH: ${{ github.workspace }}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy
+      - id: m
+        run: |
+          git show "origin/${{ inputs.a8_branch }}:results/envelope/objects.csv" > a8_objects.csv
+          echo "matrix=$(python -m hh.t3_check --list a8_objects.csv)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with: {name: a8-objects, path: a8_objects.csv}
+
+  setup-eph:
+    runs-on: ubuntu-latest
+    steps:
+      - id: eph
+        uses: actions/cache@v4
+        with:
+          path: eph
+          key: eph-v1-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
+      - if: steps.eph.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p eph
+          curl -fL --retry 5 -o eph/linux_p1550p2650.440 https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440
+          curl -fL --retry 5 -o eph/sb441-n16.bsp https://ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp
+          curl -fL --retry 5 -o eph/de440s.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
+          curl -fL --retry 5 -o eph/de421.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/a_old_versions/de421.bsp
+
+  cad:
+    needs: setup-eph
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy
+      - uses: actions/cache/restore@v4
+        with:
+          path: eph
+          fail-on-cache-miss: true
+          key: eph-v1-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
+      - name: Method proof (Cowell vs JPL CAD); failure makes the T3 check VOID
+        run: python -m hh.t3_check --cad --out results/t3 2>&1 | tee cad.log
+      - if: always()
+        run: mkdir -p results/t3 && cp cad.log results/t3/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: t3-cad, path: results/t3}
+
+  objects:
+    needs: [plan, setup-eph]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        k: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy
+      - uses: actions/cache/restore@v4
+        with:
+          path: eph
+          fail-on-cache-miss: true
+          key: eph-v1-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
+      - run: |
+          sudo mkdir -p /home/claude/eph && sudo cp eph/de421.bsp /home/claude/eph/de421.bsp
+      - uses: actions/download-artifact@v4
+        with: {name: a8-objects}
+      - name: Object ${{ matrix.k }} through the second integrator
+        run: python -m hh.t3_check --object ${{ matrix.k }} --a8 a8_objects.csv --out results/t3/objects --workers 4 2>&1 | tee obj.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "t3-obj-${{ matrix.k }}", path: results/t3/objects}
+
+  combine:
+    if: ${{ always() && needs.plan.result == 'success' }}
+    needs: [plan, cad, objects]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: {pattern: "t3-*", path: parts}
+      - uses: actions/download-artifact@v4
+        with: {name: a8-objects}
+      - name: Compare with ASSIST (A9 pass rule)
+        run: |
+          mkdir -p results/t3
+          python -m hh.t3_check --combine parts/t3-obj-* --a8 a8_objects.csv --out results/t3 2>&1 | tee combine.log || true
+          cp -r parts/t3-cad/* results/t3/ 2>/dev/null || true
+          cp combine.log results/t3/
+          python3 -c "import json;c=json.load(open('results/t3/cad_proof.json'));print('CAD proof', c['pass'])" || echo "CAD proof missing"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: t3-combined, path: results/t3}
+      - name: Commit to branch t3-check-<run_id> (whatever the verdict; the verdict is in t3_summary.json)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          B="t3-check-${{ github.run_id }}"
+          git checkout -B "$B"
+          git add -f results/t3
+          git commit -m "T3 check (run ${{ github.run_id }}): cad=${{ needs.cad.result }} objects=${{ needs.objects.result }}" || echo "nothing to commit"
+          git push origin "$B"

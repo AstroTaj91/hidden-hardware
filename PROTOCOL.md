@@ -150,3 +150,24 @@ Why: the A2 run gave the clones the TRUE A/m (best case), and measured only sens
    - (a) If the year and multi-year cells at 15–30 and 30–67 yr stay GREEN in `srp_fitted`, the A2 feasibility verdict holds under realistic A/m. If not, it is narrowed to "needs A/m known to better than 10 %".
    - (b) A green cell counts as **specific** if its false-alarm rate is at most 5 %. If it is higher, the paper must say a launch-day match there is not evidence on its own.
 4. Everything else as A2–A6 (60 departures, 100 clones, seed 20261205, gate on `with_srp`, A6 budget, 20 shards).
+
+## A9. T3: independent second integrator on the key cells (added 6 Dec 2026, before any A9 result)
+
+1. **Second integrator (hh/cowell.py):**
+   - Cowell propagation with SciPy DOP853 (rtol 1e-12, atol 1e-15), written separately; no REBOUND, REBOUNDx or ASSIST.
+   - Forces: Sun, 8 planets, the Moon and Pluto from JPL DE440 (de440s.bsp via jplephem) with DE440 GMs; Sun 1PN relativity; sunlight pressure with the same beta.
+   - Not modelled (ASSIST has them): the 16 big asteroids, Earth J2–J4, planetary relativity.
+2. **Method proof first:**
+   - Cowell must reproduce JPL CAD close-approach distances for 1991 VG, 2014 WX202 and 2011 UD21 (every approach before each orbit's epoch) within 5,000 km each.
+   - If it fails, the T3 check is VOID and is reported as such.
+3. **Scope:** every object in the 15–30 and 30–67 yr bins of run 47573673458 (25 objects); arc classes year and multi-year; modes with_srp and srp_fitted. All 101 particles per class and mode (estimate + 100 clones), plus the zero-error control.
+   - Particles are rebuilt with the same functions and seeds; only the backward integration changes.
+   - Sampling: the same A2 time grid on [launch, launch + 1 d].
+   - The recovery rule is unchanged (≥ 5 % of clones within 75,000 km).
+   - A particle that runs over 600 s of wall clock counts as not recovered.
+4. **Pass (T3), fixed now:** the check passes if all of these hold:
+   - in each of the 8 key cell-modes, the recovered count differs from ASSIST's by at most 1 object, and the cell colour is the same;
+   - Cowell recovers the zero-error control for ≥ 95 % of the 25 objects;
+   - no object is missing.
+   Otherwise the headline stays T2, and the cells that differ are reported.
+5. **Also reported, not pass marks:** the per-(object, class, mode) agreement of the recovered flag, and the median and 90th-percentile difference of the estimate's launch-day distance.
