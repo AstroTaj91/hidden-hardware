@@ -18,6 +18,8 @@ N, SEED = 300, 20261206
 
 
 def clones(d, n, seed):
+    if "orbit" not in d:
+        raise LookupError(f"JPL SBDB has no orbit: {d.get('message', 'no orbit field')}")
     """Nominal + n clones: (ep, states, A1 values au/d^2, list of sampled non-grav names, note)."""
     orb = d["orbit"]; c = orb["covariance"]; lab = c["labels"]
     el = {x["name"]: float(x["value"]) for x in c["elements"]}
@@ -80,7 +82,12 @@ if __name__ == "__main__":
                 r = {"des": des, "srp": srp, "error": f"{type(ex).__name__}: {ex}"}
             print(json.dumps(r), flush=True)
             out.append(r)
+    errors = [r for r in out if "error" in r]
     passed = sum(1 for r in out if r.get("srp") and r.get("pass"))
-    summary = {"results": out, "passed_with_srp": passed, "k2_pass": passed >= 2}
+    summary = {"results": out, "passed_with_srp": passed,
+               "k2_pass": None if errors else passed >= 2, "void": bool(errors)}
     json.dump(summary, open("results/k2_retry.json", "w"), indent=1)
+    if errors:                                   # a run that could not test an object is VOID, never a FAIL
+        print(f"K2 retry VOID: {len(errors)} of {len(out)} runs could not load or integrate their object")
+        sys.exit(1)
     print(f"K2 retry: {passed} of 3 recovered with SRP; K2 {'PASS' if passed >= 2 else 'FAIL'}")

@@ -130,3 +130,5 @@ The method proof (K2) used early MPEC orbits with gravity only. Two of the three
 - **Launch times (UTC):** 2020 SO / Surveyor 2, 1966-09-20 12:32; 2022 UQ1 / Lucy, 2021-10-16 09:34; 2018 CN41 / Falcon Heavy, 2018-02-06 20:45.
 - **Pass per object:** at least 5 % of clones within 75,000 km of Earth during [launch, launch + 1 d] with SRP on. **K2 passes if at least 2 of 3 pass.** A gravity-only run is reported beside it for comparison and does not count.
 - **Scope:** this tests the integrator and the departure test on the best available orbit. It does not show what discovery-time data can do; that is the envelope (A2). A pass here does not change any A2 rule.
+
+**A7 run 1 (47565247146): VOID.** JPL's SBDB answers "specified object was not found" for 2020 SO, 2022 UQ1 and 2018 CN41: designations of confirmed artificial objects are withdrawn, and JPL keeps no small-body orbit for them. The script now marks such a run VOID and exits with an error, never FAIL. A fair retry needs another long-arc source with an A/m term, such as Bill Gray's Find_Orb fits on Project Pluto. That source and the pass mark above must be fixed before the next run.
