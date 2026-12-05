@@ -61,7 +61,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: "Install (versions pinned: assist 1.2.3 needs rebound < 5)"
-        run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pytest
+        run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pytest pyyaml
       - name: Ephemeris cache
         id: eph
         uses: actions/cache@v4
@@ -113,7 +113,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: "Install (versions pinned: assist 1.2.3 needs rebound < 5)"
-        run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pytest
+        run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pytest pyyaml
       - name: Ephemeris cache
         id: eph
         uses: actions/cache@v4
@@ -187,7 +187,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: "Install (versions pinned: assist 1.2.3 needs rebound < 5)"
-        run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pytest
+        run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pytest pyyaml
       - name: Ephemeris cache
         id: eph
         uses: actions/cache@v4
@@ -242,7 +242,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: "Install (versions pinned: assist 1.2.3 needs rebound < 5)"
-        run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pytest
+        run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pytest pyyaml
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
