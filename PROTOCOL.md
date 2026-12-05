@@ -76,3 +76,22 @@ Decision rule (fixed now):
 - If no cell with arcs of a year or more is green beyond 5 years back, a catalogue sweep for old launches
   is infeasible with today's data. Mission 11 then narrows to (a) recent launches (5 years or less) and
   (b) a registry and return predictions. The Mission 11 log records this as a kill of the old-launch sweep.
+
+## A3. Envelope test amendments (5 Dec 2026, before the full A2 run)
+Written after the builder's smoke run (4 objects, 10 clones; every cell had n <= 2, so no result was seen).
+1. **v_inf** in A2 means the hyperbolic excess speed. The start speed relative to Earth is
+   sqrt(v_inf^2 + 2 GM_Earth / r0).
+2. **Start offset** changes from 0.0005 au (74,799 km) to 0.0001 au (14,960 km). The old offset left only
+   201 km of slack under the 75,000 km recovery line, so a perfect orbit could fail by sampling alone.
+3. **Integrator.** The smoke run showed that our N-body model (planets started from DE421 at the discovery
+   epoch) cannot bring an exact orbit back to Earth for departures older than about 10 years: misses of
+   1e4-1e7 km, from planet drift amplified by Earth encounters. Truth and recovery must run on an
+   ephemeris-driven integrator: ASSIST (REBOUND) with JPL DE440 and the 16-asteroid file sb441-n16, run on
+   GitHub Actions (the workspace cannot download JPL ephemerides). Sunlight pressure enters as ASSIST's
+   non-gravitational A1 with an inverse-square law.
+4. **Control gate.** Every object carries a zero-error control (the exact truth orbit). A run is valid only
+   if the control is recovered for at least 95% of surviving objects in each mode. Otherwise the run is
+   reported as failed, and no cells are coloured.
+5. **Consequence for earlier results.** The T2 kills of 2012 EP10 (1977), 2016 FZ13 and 2021 WR4, and the
+   2018 AV2 trace, were run on the N-body model. They are re-run on ASSIST before anything is published.
+   Until then they are provisional.
