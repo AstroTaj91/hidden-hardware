@@ -324,3 +324,14 @@ The envelope builder (Sonnet) added a zero-error control: the exact truth orbit,
   - v_inf read as hyperbolic excess.
   - **Control gate:** a run counts only if the zero-error control is recovered for at least 95% of objects.
 - Builder round 2 (ASSIST backend, Actions workflows envelope.yml and rerun-t2.yml) under way; an Opus audit follows before any run is trusted.
+
+## 14. Envelope results and follow-ups (6 Dec 2026)
+- **Envelope run 47564761592 (commit d9dab3d, ASSIST/DE440, 20 shards):** valid; control 33/33 with SRP; 0 timeouts; 33 of 60 departures scored.
+- **With SRP:** year and multi-year arcs GREEN at 15–30 yr (10/10) and 30–67 yr (14/15); 5–15 yr cells reach 5/6 and 6/6 but stay amber (n < 8).
+- **Gravity only:** RED for long arcs at 15–67 yr.
+- **Decision rule (A2):** the old-launch sweep is FEASIBLE for ≥1-yr arcs with SRP modelled. T2.
+- **Caveats:** the clones use the true A/m (best case); sensitivity only; tight borrowed short-arc covariances; small bins.
+- **cells.json label:** `backend: "nbody"` is a label bug in combine (fixed in 5a1dcbe); all 20 shards ran ASSIST.
+- **K2 retry (A7) run 47565247146: VOID.** JPL SBDB drops withdrawn artificial objects. The script now exits non-zero.
+- **Kill Swarm:** p1-m11-envelope-feasible (p_kill 0.38) resolved survived.
+- **Write-ups (project docs):** claude/Mission_11_Envelope_Results.md, claude/Mission_11_Envelope_Novelty.md, claude/Mission_11_Paper_Outline.md.
