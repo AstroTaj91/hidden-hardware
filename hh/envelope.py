@@ -373,10 +373,11 @@ def process_object(args):
         layout[cls] = len(states)
         rejected[cls] = rj + rj2
         states += [elements_to_state(x, ep) for x in [est] + clones]
-    out = {}
+    out, tout = {}, {}
     for mode in MODES:
         T, D = back_integrate(ep, states, dep_jd, mode == "with_srp")
         out[mode] = window_min_km(T, D, dep_jd)
+        tout[mode] = ~np.all(np.isfinite(D), axis=0)          # A6: particle ran out of its wall-clock budget
     for ci, cls in enumerate(CLASSES):
         cov = covs[cls][obj_index % len(covs[cls])]
         s = layout[cls]
@@ -391,7 +392,9 @@ def process_object(args):
                 "frac_depart": frac, "recovered": frac >= RECOVER_FRAC,
                 "min_dist_launch_day_km": float(dm[s]),
                 "clone_median_min_dist_km": float(np.median(cl)),
-                "control_min_dist_km": float(dm[0]), "n_clones": n_clones, "n_rejected_draws": rejected[cls],
+                "control_min_dist_km": float(dm[0]), "n_clones": n_clones,
+                "n_timeout": int(tout[mode][s + 1: s + 1 + n_clones].sum()),
+                "control_timeout": bool(tout[mode][0]), "n_rejected_draws": rejected[cls],
                 "vinf_kms": ts["vinf_kms"], "pass_au": dpass})
     res["seconds"] = time.time() - t0
     return res
@@ -461,8 +464,14 @@ def make_cells(rows, passed=None):
             for k, (lo, hi) in enumerate(BINS):
                 sel = [r for r in rows if r["mode"] == m and r["class"] == c and bin_of(r["years_back"]) == k]
                 n, rec = len(sel), sum(1 for r in sel if r["recovered"])
+                n_to = sum(int(float(r.get("n_timeout", 0) or 0)) for r in sel)
+                n_cl = sum(int(float(r.get("n_clones", 0) or 0)) for r in sel)
+                too_many = n_cl > 0 and n_to * 20 > n_cl          # A6: > 5 % of a cell's clones timed out
+                col = colour(n, rec) if (passed is None or passed.get(m, True)) else "uncoloured"
                 cells[m][c][f"{lo}-{hi}"] = {"n": n, "recovered": rec, "rate": (rec / n if n else None),
-                                              "colour": colour(n, rec) if (passed is None or passed.get(m, True)) else "uncoloured",
+                                              "clones_timed_out": n_to,
+                                              "colour": "uncoloured" if too_many else col,
+                                              **({"note": "A6: >5% of clones timed out"} if too_many else {}),
                                               **({"label": "model-mismatch mode"} if m == "gravity_only" else {})}
     return cells
 
@@ -514,12 +523,140 @@ def _load_rows(path):
         for r in csv.DictReader(f):
             row = {}
             for k, v in r.items():
-                row[k] = v if k in _STR_COLS else (v == "True" if k == "recovered" else float(v))
+                row[k] = v if k in _STR_COLS else (v == "True" if k in ("recovered", "control_timeout") else float(v))
             rows.append(row)
     return rows
 
 
 # ------------------------------------------------------------------ main
+
+def _discover(a):
+    """Forward pass for one departure (worker-safe): (ep, closest pass) or None."""
+    d, seed, speed_mode = a
+    rng = np.random.default_rng([seed, 1, d["gidx"]])
+    ts = truth_start(d["jd"], rng, speed_mode)
+    return find_discovery(d["jd"], ts["state"])
+
+
+def _key(d):
+    return d["jcat"] + str(d["jd"])
+
+
+def summarize(rows, params, n_drawn, n_nopass, n_unbound, borrowed_summary, gate_modes, prov, runtime,
+              missing=None):
+    """cells.json content: shared by the single run and by --combine, so both give identical cells.
+    borrowed_summary = {"borrowed_objects": {...}, "n_candidates_per_class": {...}}."""
+    gate, valid = gate_verdict(rows, gate_modes) if rows else ({}, False)
+    status = "valid" if valid else "FAILED: control gate not met, no cells coloured (any mode)"
+    if missing:
+        valid = False
+        status = f"FAILED: incomplete run, {len(missing)} departures missing, no cells coloured"
+    return {
+        "params": params,
+        "n_drawn": n_drawn, "n_surviving": len(rows) // (len(CLASSES) * len(MODES)),
+        "excluded": {"no_earth_pass": n_nopass, "unbound_or_invalid_orbit_at_discovery": n_unbound,
+                     "total": n_nopass + n_unbound},
+        **borrowed_summary,
+        "backend": I.backend(),
+        "run_valid": valid,
+        "run_status": status,
+        "missing_departures": missing or [],
+        "control_gate": gate,
+        "cells": make_cells(rows, {m: valid for m in MODES}) if rows else {},     # failed gate: NO cell coloured
+        "provenance": prov,
+        "runtime_seconds": runtime,
+    }
+
+
+def _print_cells(summary):
+    print(json.dumps({k: summary[k] for k in ("backend", "n_drawn", "n_surviving", "excluded", "run_status",
+                                              "control_gate", "runtime_seconds")}, indent=1))
+    for m in MODES:
+        print(m)
+        for c in CLASSES:
+            print(f"  {c:11s}", "  ".join(f"{b}: {v['recovered']}/{v['n']} {v['colour']}"
+                                        for b, v in summary["cells"].get(m, {}).get(c, {}).items()))
+
+
+DEP_COLS = ["didx", "jcat", "name", "era", "dep_date", "dep_jd", "status", "disc_date", "years_back", "pass_au",
+            "vinf_kms", "seconds"]
+
+
+def combine(x):
+    """Merge shard directories (written by `--shard I --n-shards N`) into one cells.json, using the same
+    functions as a single run. Fails loudly if a drawn departure is missing or duplicated."""
+    t0 = time.time()
+    out = Path(x.out) if Path(x.out).is_absolute() else ROOT / x.out
+    out.mkdir(parents=True, exist_ok=True)
+    metas, dep_rows, obj_rows = [], [], []
+    for dname in x.combine:
+        dd = Path(dname)
+        metas.append(json.loads((dd / "shard.json").read_text()))
+        with open(dd / "departures.csv", newline="") as f:
+            dep_rows += list(csv.DictReader(f))
+        if (dd / "objects.csv").exists():
+            obj_rows += _load_rows(dd / "objects.csv")
+    m0 = metas[0]
+    for m in metas[1:]:
+        for k in ("params", "borrowed"):
+            if m[k] != m0[k]:
+                raise SystemExit(f"shards disagree on {k}: {m0['shard']} vs {m['shard']}")
+    P = m0["params"]
+    expected = draw_departures(load_departures(), P["n_objects"], P["seed"])
+    exp_keys = {_key(d) for d in expected}
+    seen = {}
+    for r in dep_rows:
+        k = r["jcat"] + str(float(r["dep_jd"]))
+        if k in seen:
+            raise SystemExit(f"departure {r['jcat']} appears in more than one shard (or twice in one)")
+        seen[k] = r
+    unknown = set(seen) - exp_keys
+    if unknown:
+        raise SystemExit(f"departures not part of the draw: {sorted(unknown)}")
+    n_per = len(CLASSES) * len(MODES)
+    by_obj = {}
+    for r in obj_rows:
+        by_obj.setdefault(r["jcat"] + str(r["dep_jd"]), []).append(r)
+    missing = []
+    for d in expected:
+        k = _key(d); r = seen.get(k)
+        if r is None or r["status"] == "?" or (r["status"] == "ok" and len(by_obj.get(k, [])) != n_per):
+            missing.append(d["jcat"])
+    if missing and not x.allow_incomplete:
+        raise SystemExit(f"{len(missing)} drawn departures missing from the shards: {missing}")
+    rows = [r for d in expected for r in by_obj.get(_key(d), []) if seen.get(_key(d), {}).get("status") == "ok"]
+    n_nopass = sum(1 for r in seen.values() if r["status"] == "no_pass")
+    n_unbound = sum(1 for r in seen.values() if r["status"] == "unbound")
+    shards = [{"shard": m["shard"], "n_shards": m["n_shards"], "run_id": m["provenance"].get("github_run_id"),
+               "git_commit": m["provenance"].get("git_commit"), "versions": m["provenance"].get("versions"),
+               "ephemeris_sha256": m["provenance"].get("ephemeris_sha256"), "seconds": m.get("seconds")}
+              for m in metas]
+    consistent = all((s["git_commit"], json.dumps(s["versions"], sort_keys=True), json.dumps(s["ephemeris_sha256"], sort_keys=True))
+                     == (shards[0]["git_commit"], json.dumps(shards[0]["versions"], sort_keys=True),
+                         json.dumps(shards[0]["ephemeris_sha256"], sort_keys=True)) for s in shards)
+    prov = dict(metas[0]["provenance"], shards=shards, provenance_consistent=consistent,
+                combined_at_commit=os.environ.get("GITHUB_SHA", ""))
+    summary = summarize(rows, P, len(expected), n_nopass, n_unbound, m0["borrowed"],
+                        [g for g in x.gate_modes.split(",") if g], prov,
+                        sum((s["seconds"] or 0.0) for s in shards), missing=missing)
+    if not consistent:
+        summary["run_valid"] = False
+        summary["run_status"] = "FAILED: shards ran with different commits, versions or ephemeris files"
+        summary["cells"] = make_cells(rows, {m: False for m in MODES}) if rows else {}
+    with open(out / "objects.csv", "w", newline="") as f:
+        if rows:
+            w = csv.DictWriter(f, fieldnames=list(rows[0].keys())); w.writeheader(); w.writerows(rows)
+    with open(out / "departures.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=DEP_COLS); w.writeheader()
+        for d in expected:
+            r = seen.get(_key(d))
+            if r:
+                w.writerow({k: r.get(k, "") for k in DEP_COLS})
+    (out / "cells.json").write_text(json.dumps(summary, indent=1))
+    print(f"combined {len(metas)} shards in {time.time() - t0:.1f}s", flush=True)
+    _print_cells(summary)
+    return summary
+
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
@@ -535,113 +672,138 @@ def main(argv=None):
                     help="keep rows already in <out>/objects.csv (one block per finished object) and skip those objects")
     ap.add_argument("--speed-mode", choices=["excess", "relative"], default="excess",
                     help="excess: v_inf is the hyperbolic excess speed (default); relative: speed at the offset")
+    ap.add_argument("--shard", type=int, default=0, help="this shard (draw index %% n_shards == shard)")
+    ap.add_argument("--n-shards", type=int, default=1)
+    ap.add_argument("--combine", nargs="+", metavar="DIR", help="merge shard directories into <out>/cells.json")
+    ap.add_argument("--allow-incomplete", action="store_true",
+                    help="with --combine: do not stop on missing departures; mark the run FAILED instead")
     x = ap.parse_args(argv)
-    out = Path(x.out) if Path(x.out).is_absolute() else ROOT / x.out
+    if x.combine:
+        return combine(x)
+    if not (0 <= x.shard < x.n_shards):
+        raise SystemExit("need 0 <= --shard < --n-shards")
+    base = Path(x.out) if Path(x.out).is_absolute() else ROOT / x.out
+    out = base / f"shard_{x.shard}" if x.n_shards > 1 else base
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
 
+    def stamp(msg):
+        print(f"[{time.time() - t0:7.1f}s] {msg}", flush=True)
+
     deps = load_departures()
-    drawn = draw_departures(deps, x.n_objects, x.seed)
-    print(f"drew {len(drawn)} departures", flush=True)
+    drawn_all = draw_departures(deps, x.n_objects, x.seed)
+    for i, d in enumerate(drawn_all):
+        d["didx"] = i
+    drawn = [d for d in drawn_all if d["didx"] % x.n_shards == x.shard]      # BEFORE the forward pass
+    stamp(f"drew {len(drawn_all)} departures, shard {x.shard}/{x.n_shards} keeps {len(drawn)}")
     borrowed = pick_borrowed(x.seed)
     covs = {c: borrowed[c]["borrowed"] for c in CLASSES}
     short = [c for c in CLASSES if len(covs[c]) == 0]
     if short:
         raise SystemExit(f"no usable covariance for class(es) {short}")
+    stamp("borrowed covariances ready")
+    borrowed_summary = {
+        "borrowed_objects": {c: [{"des": b["des"], "name": b["name"], "data_arc_days": b["data_arc"],
+                                   "cov_epoch": b["cov_epoch"], "sigma": b["sigma"]} for b in borrowed[c]["borrowed"]]
+                             for c in CLASSES},
+        "n_candidates_per_class": {c: borrowed[c]["n_candidates"] for c in CLASSES}}
 
-    # discovery search first (cheap, single particle) so that survivors can be indexed 0..n-1 for the rotation
-    results = []
-    # the rotation index is the position among surviving objects; survival is only known after the forward pass,
-    # so do the forward passes in the parent (cheap) and the back-integrations in the pool.
-    pre = []
-    for d in drawn:
-        rng = np.random.default_rng([x.seed, 1, d["gidx"]])
-        ts = truth_start(d["jd"], rng, x.speed_mode)
-        disc = find_discovery(d["jd"], ts["state"])
-        pre.append(disc)
-    surv = [(d, p) for d, p in zip(drawn, pre) if p is not None]
-    n_nopass = len(drawn) - len(surv)
-    print(f"forward passes done: {len(surv)} survive, {n_nopass} excluded (no Earth pass < 0.05 au >= 365 d "
-          f"after departure); {time.time() - t0:.0f}s", flush=True)
-    done_rows = {}
-    csv_path = out / "objects.csv"
-    if x.resume and csv_path.exists():
-        for r in _load_rows(csv_path):
-            done_rows.setdefault(r["jcat"] + str(r["dep_jd"]), []).append(r)
-        print(f"resume: {len(done_rows)} objects already finished", flush=True)
-    else:
-        csv_path.unlink(missing_ok=True)
-    for d, p in surv:
-        k = d["jcat"] + str(d["jd"])
-        if k in done_rows:
-            results.append({"dep": d, "status": "ok", "rows": done_rows[k], "seconds": 0.0,
-                            "vinf_kms": done_rows[k][0].get("vinf_kms", ""), "ep": p[0]})
-    args = [(d, covs, x.clones, x.seed, i, p, x.speed_mode) for i, (d, p) in enumerate(surv)
-            if d["jcat"] + str(d["jd"]) not in done_rows]
-
-    def checkpoint(r):
-        """Append one finished object's rows to objects.csv at once (a timeout loses nothing)."""
-        results.append(r)
-        print(f"  {r['dep']['jcat']} {r['dep']['name'][:30]}: {r['status']} {r['seconds']:.0f}s "
-              f"(years back {(r.get('ep', 0) - r['dep']['jd']) / 365.25:.1f})", flush=True)
-        if r["status"] == "ok" and r["rows"]:
-            new = not csv_path.exists()
-            with open(csv_path, "a", newline="") as f:
-                w = csv.DictWriter(f, fieldnames=list(r["rows"][0].keys()))
-                if new:
-                    w.writeheader()
-                w.writerows(r["rows"]); f.flush(); os.fsync(f.fileno())
-
+    pool = None
     if x.workers > 1:
         import multiprocessing as mp
-        with mp.get_context("fork").Pool(x.workers, initializer=I.reset_ephem) as pool:
-            for r in pool.imap(process_object, args):
-                checkpoint(r)
-    else:
-        for a_ in args:
-            checkpoint(process_object(a_))
+        pool = mp.get_context("fork").Pool(x.workers, initializer=I.reset_ephem)
+    try:
+        # forward passes (truth to 2026-12-01, last Earth pass): cached per shard for --resume
+        disc_path = out / "discovery.json"
+        cache = json.loads(disc_path.read_text()) if (x.resume and disc_path.exists()) else {}
+        todo = [d for d in drawn if _key(d) not in cache]
+        jobs = [(d, x.seed, x.speed_mode) for d in todo]
+        for d, r in zip(todo, (pool.imap(_discover, jobs) if pool else map(_discover, jobs))):
+            cache[_key(d)] = list(r) if r is not None else None
+            disc_path.write_text(json.dumps(cache))
+            stamp(f"forward pass {d['jcat']}: {'no pass' if r is None else 'pass at %.1f yr' % ((r[0] - d['jd']) / 365.25)}")
+        pre = [tuple(cache[_key(d)]) if cache[_key(d)] is not None else None for d in drawn]
+        surv = [(d, p) for d, p in zip(drawn, pre) if p is not None]
+        n_nopass = len(drawn) - len(surv)
+        stamp(f"forward passes done: {len(surv)} survive, {n_nopass} excluded (no Earth pass < 0.05 au >= 365 d "
+              "after departure)")
+
+        results = []
+        done_rows = {}
+        csv_path = out / "objects.csv"
+        if x.resume and csv_path.exists():
+            for r in _load_rows(csv_path):
+                done_rows.setdefault(r["jcat"] + str(r["dep_jd"]), []).append(r)
+            stamp(f"resume: {len(done_rows)} objects already finished")
+        else:
+            csv_path.unlink(missing_ok=True)
+        unb_path = out / "unbound.txt"                 # unbound objects have no rows: remember them for --resume
+        unb_done = set(unb_path.read_text().split()) if (x.resume and unb_path.exists()) else set()
+        if not x.resume:
+            unb_path.unlink(missing_ok=True)
+        for d, p in surv:
+            if _key(d) in unb_done:
+                results.append({"dep": d, "status": "unbound", "rows": [], "seconds": 0.0, "vinf_kms": "", "ep": p[0]})
+            elif _key(d) in done_rows:
+                results.append({"dep": d, "status": "ok", "rows": done_rows[_key(d)], "seconds": 0.0,
+                                "vinf_kms": done_rows[_key(d)][0].get("vinf_kms", ""), "ep": p[0]})
+        # the covariance rotation index is the DRAW position (same in every shard, known before any forward pass)
+        args = [(d, covs, x.clones, x.seed, d["didx"], p, x.speed_mode) for d, p in surv
+                if _key(d) not in done_rows and _key(d) not in unb_done]
+
+        def checkpoint(r):
+            """Append one finished object's rows to objects.csv at once (a timeout loses nothing)."""
+            results.append(r)
+            stamp(f"{r['dep']['jcat']} {r['dep']['name'][:30]}: {r['status']} {r['seconds']:.0f}s "
+                  f"(years back {(r.get('ep', 0) - r['dep']['jd']) / 365.25:.1f})")
+            if r["status"] == "unbound":
+                with open(unb_path, "a") as f:
+                    f.write(_key(r["dep"]) + "\n")
+            if r["status"] == "ok" and r["rows"]:
+                new = not csv_path.exists()
+                with open(csv_path, "a", newline="") as f:
+                    w = csv.DictWriter(f, fieldnames=list(r["rows"][0].keys()))
+                    if new:
+                        w.writeheader()
+                    w.writerows(r["rows"]); f.flush(); os.fsync(f.fileno())
+
+        for r in (pool.imap(process_object, args) if pool else map(process_object, args)):
+            checkpoint(r)
+    finally:
+        if pool:
+            pool.terminate()
 
     unbound = [r for r in results if r["status"] == "unbound"]
     rows = [row for r in results if r["status"] == "ok" for row in r["rows"]]
     with open(out / "departures.csv", "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["jcat", "name", "era", "dep_date", "dep_jd", "status", "disc_date", "years_back", "pass_au",
-                    "vinf_kms", "seconds"])
-        done = {r["dep"]["jcat"] + str(r["dep"]["jd"]): r for r in results}
+        w = csv.DictWriter(f, fieldnames=DEP_COLS); w.writeheader()
+        done = {_key(r["dep"]): r for r in results}
         for d, p in zip(drawn, pre):
-            r = done.get(d["jcat"] + str(d["jd"]))
-            st = "no_pass" if p is None else (r["status"] if r else "?")
-            w.writerow([d["jcat"], d["name"], d["era"], utc_iso(d["jd"]), d["jd"], st,
-                        utc_iso(p[0]) if p else "", (p[0] - d["jd"]) / 365.25 if p else "", p[1] if p else "",
-                        r["vinf_kms"] if r else "", round(r["seconds"], 1) if r else ""])
-    gate_modes = [g for g in x.gate_modes.split(",") if g]
-    gate, valid = gate_verdict(rows, gate_modes) if rows else ({}, False)
-    summary = {
-        "params": {"speed_mode": x.speed_mode, "n_objects": x.n_objects, "clones": x.clones, "seed": x.seed, "beta": BETA, "end_jd": END_JD,
-                   "threshold_km": THRESH_KM, "recover_frac": RECOVER_FRAC, "bins": BINS},
-        "n_drawn": len(drawn), "n_surviving": len(rows) // (len(CLASSES) * len(MODES)),
-        "excluded": {"no_earth_pass": n_nopass, "unbound_or_invalid_orbit_at_discovery": len(unbound),
-                     "total": n_nopass + len(unbound)},
-        "borrowed_objects": {c: [{"des": b["des"], "name": b["name"], "data_arc_days": b["data_arc"],
-                                   "cov_epoch": b["cov_epoch"], "sigma": b["sigma"]} for b in borrowed[c]["borrowed"]]
-                             for c in CLASSES},
-        "n_candidates_per_class": {c: borrowed[c]["n_candidates"] for c in CLASSES},
-        "backend": I.backend(),
-        "run_valid": valid,
-        "run_status": "valid" if valid else "FAILED: control gate not met, no cells coloured (any mode)",
-        "control_gate": gate,
-        "cells": make_cells(rows, {m: valid for m in MODES}) if rows else {},     # failed gate: NO cell coloured
-        "provenance": provenance(),
-        "runtime_seconds": time.time() - t0,
-    }
+            r = done.get(_key(d))
+            w.writerow({"didx": d["didx"], "jcat": d["jcat"], "name": d["name"], "era": d["era"],
+                        "dep_date": utc_iso(d["jd"]), "dep_jd": d["jd"],
+                        "status": "no_pass" if p is None else (r["status"] if r else "?"),
+                        "disc_date": utc_iso(p[0]) if p else "", "years_back": (p[0] - d["jd"]) / 365.25 if p else "",
+                        "pass_au": p[1] if p else "", "vinf_kms": r["vinf_kms"] if r else "",
+                        "seconds": round(r["seconds"], 1) if r else ""})
+    params = {"speed_mode": x.speed_mode, "n_objects": x.n_objects, "clones": x.clones, "seed": x.seed, "beta": BETA,
+              "end_jd": END_JD, "threshold_km": THRESH_KM, "recover_frac": RECOVER_FRAC, "bins": BINS}
+    prov = provenance()
+    prov["github_run_id"] = os.environ.get("GITHUB_RUN_ID")
+    runtime = time.time() - t0
+    if x.n_shards > 1:
+        (out / "shard.json").write_text(json.dumps({
+            "shard": x.shard, "n_shards": x.n_shards, "params": params, "borrowed": borrowed_summary,
+            "provenance": prov, "seconds": runtime, "n_own": len(drawn), "n_no_pass": n_nopass,
+            "n_unbound": len(unbound)}, indent=1))
+        stamp(f"shard {x.shard} done: {len(rows) // (len(CLASSES) * len(MODES))} objects, {len(unbound)} unbound, "
+              f"{n_nopass} no pass")
+        return None
+    summary = summarize(rows, params, len(drawn), n_nopass, len(unbound), borrowed_summary,
+                        [g for g in x.gate_modes.split(",") if g], prov, runtime)
     (out / "cells.json").write_text(json.dumps(summary, indent=1))
-    print(json.dumps({k: summary[k] for k in ("backend", "n_drawn", "n_surviving", "excluded", "run_status",
-                                              "control_gate", "runtime_seconds")}, indent=1))
-    for m in MODES:
-        print(m)
-        for c in CLASSES:
-            print(f"  {c:11s}", "  ".join(f"{b}: {v['recovered']}/{v['n']} {v['colour']}"
-                                        for b, v in summary["cells"][m][c].items()))
+    _print_cells(summary)
+    return summary
 
 
 if __name__ == "__main__":

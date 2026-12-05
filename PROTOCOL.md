@@ -112,3 +112,12 @@ The first ASSIST self-test (4 objects, 10 clones) ran over an hour without finis
 diving through or near Earth's centre (point mass, plus Earth's J2 in ASSIST), where IAS15 shrinks its step
 without limit. An IAS15 step floor of 1e-4 day (8.6 s, about 86 km at 10 km/s) is now set everywhere. That is
 negligible against the 75,000 km departure test. No rule of A2-A4 changes.
+
+## A6. Wall-clock budget and sharding (added 6 Dec 2026, before any envelope result was seen)
+
+Why: in the second ASSIST self-test, one object froze for 3.8 h. All particles of a group share one IAS15 step, so one clone caught in a tight geocentric orbit (real physics, as for 2006 RH120) holds the whole group at the A5 step floor for decades of simulated time.
+
+1. Each backward pass gets 900 s of wall-clock time as a group. If it runs over, it is re-run one particle at a time, 60 s each.
+2. A particle that runs over its own 60 s counts as **not recovered** (the cautious side). The count is reported per cell as `clones_timed_out`.
+3. A cell where more than 5 % of its clones timed out is **uncoloured** (note "A6"), whatever its recovery rate. A timed-out zero-error control counts as a control failure in the A3/A4 gate.
+4. Sharding: the 60 departures are drawn exactly as before. Shard I keeps draw positions with index % N == I, chosen before any forward pass. The covariance rotation "by object index" (A2) uses the draw position, which is fixed before any outcome is known. The merged result must equal an unsharded run (tested). A run with a missing, duplicated or failed shard, mixed commits or failing tests is FAILED and is not saved as a result.

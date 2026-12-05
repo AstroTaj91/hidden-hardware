@@ -1,6 +1,8 @@
 name: envelope
-# Mission 11 envelope test (PROTOCOL A2 + A3) on ASSIST / JPL DE440 + sb441-n16.
-# Results: workflow artifact AND branch `envelope-results` (force-with-lease, never main).
+# Mission 11 envelope test (PROTOCOL A2-A5) on ASSIST / JPL DE440 + sb441-n16.
+# Full run: `plan` -> `tests` (pytest once, HH_REQUIRE_ASSIST=1) -> `shards` (matrix, one runner per shard) -> `combine`.
+# Results: artifacts `shard-I` and `combined`, and (only if every shard succeeded and the combined run is valid)
+# a NEW branch envelope-results-<run_id>. Self-test: one job, 2 shards of 2 objects + combine, branch envelope-selftest.
 on:
   workflow_dispatch:
     inputs:
@@ -10,14 +12,17 @@ on:
       clones:
         description: "clones per object (A2: 100)"
         default: "100"
+      n_shards:
+        description: "number of shards (full run, at least 2)"
+        default: "20"
       seed:
         description: "seed"
         default: "20261205"
       gate_modes:
-        description: "modes whose zero-error control must be recovered for >=95% of objects (A3). gravity_only can only pass for young objects because the truth has sunlight pressure; use with_srp to gate the best case only"
+        description: "modes whose zero-error control must be recovered for >=95% of objects (A3, A4: with_srp only)"
         default: "with_srp"
       selftest:
-        description: "quick self-test: pytest + a 4-object, 10-clone run (outputs to results/envelope_selftest)"
+        description: "quick self-test: pytest + 4 objects, 10 clones as 2 shards + combine in one job"
         type: boolean
         default: false
       require_tests:
@@ -29,7 +34,73 @@ permissions:
   contents: write
 
 jobs:
-  run:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        shell: bash
+        run: |
+          N=${{ inputs.n_shards }}
+          if [ "$N" -lt 2 ]; then echo "n_shards must be >= 2"; exit 1; fi
+          echo "matrix=$(python3 -c "import json;print(json.dumps(list(range($N))))")" >> "$GITHUB_OUTPUT"
+
+  tests:
+    outputs:
+      passed: ${{ steps.tests.outcome }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HH_EPH_PLANETS: ${{ github.workspace }}/eph/linux_p1550p2650.440
+      HH_EPH_ASTEROIDS: ${{ github.workspace }}/eph/sb441-n16.bsp
+      HH_DE440_SPK: ${{ github.workspace }}/eph/de440s.bsp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: "Install (versions pinned: assist 1.2.3 needs rebound < 5)"
+        run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pytest
+      - name: Ephemeris cache
+        id: eph
+        uses: actions/cache@v4
+        with:
+          path: eph
+          # key = the URLs below (change the key when a URL changes)
+          key: eph-v1-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
+      - name: Download ephemerides
+        if: steps.eph.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p eph
+          curl -fL --retry 5 -o eph/linux_p1550p2650.440 https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440
+          curl -fL --retry 5 -o eph/sb441-n16.bsp https://ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp
+          curl -fL --retry 5 -o eph/de440s.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
+          curl -fL --retry 5 -o eph/de421.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/a_old_versions/de421.bsp
+          ls -l eph
+      - name: DE421 for the N-body code (hh/integrate.py hard-codes /home/claude/eph/de421.bsp)
+        run: |
+          sudo mkdir -p /home/claude/eph
+          sudo cp eph/de421.bsp /home/claude/eph/de421.bsp
+      - name: ASSIST must import (the run FAILS, never skips, without it)
+        run: python -c "import assist, rebound, reboundx; print('rebound', rebound.__version__, 'assist', assist.__version__)"
+      - name: pytest (N-body default + ASSIST tests; HH_REQUIRE_ASSIST=1 turns ASSIST skips into failures)
+        id: tests
+        continue-on-error: ${{ !inputs.require_tests }}
+        shell: bash
+        run: python -m pytest tests -p no:cacheprovider -q -rs 2>&1 | tee pytest.log
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          HH_REQUIRE_ASSIST: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pytest-log
+          path: pytest.log
+
+  selftest:
+    if: inputs.selftest
+    needs: tests
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
@@ -49,7 +120,7 @@ jobs:
         with:
           path: eph
           # key = the URLs below (change the key when a URL changes)
-          key: eph-v2-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
+          key: eph-v1-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
       - name: Download ephemerides
         if: steps.eph.outputs.cache-hit != 'true'
         run: |
@@ -59,58 +130,153 @@ jobs:
           curl -fL --retry 5 -o eph/de440s.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
           curl -fL --retry 5 -o eph/de421.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/a_old_versions/de421.bsp
           ls -l eph
-      - name: DE421 for the N-body tests (hh/integrate.py hard-codes /home/claude/eph/de421.bsp)
+      - name: DE421 for the N-body code (hh/integrate.py hard-codes /home/claude/eph/de421.bsp)
         run: |
           sudo mkdir -p /home/claude/eph
           sudo cp eph/de421.bsp /home/claude/eph/de421.bsp
       - name: ASSIST must import (the run FAILS, never skips, without it)
         run: python -c "import assist, rebound, reboundx; print('rebound', rebound.__version__, 'assist', assist.__version__)"
-      - name: pytest (N-body default + ASSIST tests; HH_REQUIRE_ASSIST=1 turns ASSIST skips into failures)
-        id: tests
-        continue-on-error: ${{ !inputs.require_tests }}
-        run: python -m pytest tests -p no:cacheprovider -q -rs 2>&1 | tee pytest.log
-        shell: bash
+      - name: Selftest, 2 shards of 2 objects and combine (ASSIST)
+        shell: bash          # bash -eo pipefail
         env:
+          HH_BACKEND: assist
           PYTHONPATH: ${{ github.workspace }}
-          HH_REQUIRE_ASSIST: "1"
+        run: |
+          OUT=results/envelope_selftest
+          for I in 0 1; do
+            python -m hh.envelope --n-objects 4 --clones 10 --seed "${{ inputs.seed }}" --gate-modes "${{ inputs.gate_modes }}" \
+              --workers 4 --n-shards 2 --shard $I --out "$OUT" 2>&1 | tee "shard$I.log"
+          done
+          python -m hh.envelope --combine "$OUT/shard_0" "$OUT/shard_1" --seed "${{ inputs.seed }}" --n-objects 4 \
+            --gate-modes "${{ inputs.gate_modes }}" --allow-incomplete --out "$OUT/combined" 2>&1 | tee combine.log
+          cp shard0.log shard1.log combine.log "$OUT/"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest-results
+          path: results/envelope_selftest
+      - name: Commit selftest results to branch envelope-selftest
+        if: success()
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin envelope-selftest:refs/remotes/origin/envelope-selftest || true
+          git checkout -B envelope-selftest
+          git add -f results/envelope_selftest
+          git commit -m "envelope selftest (run ${{ github.run_id }}, backend assist)" || echo "nothing to commit"
+          git push --force-with-lease origin envelope-selftest
+
+  shards:
+    if: ${{ !inputs.selftest }}
+    needs: [plan, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      HH_EPH_PLANETS: ${{ github.workspace }}/eph/linux_p1550p2650.440
+      HH_EPH_ASTEROIDS: ${{ github.workspace }}/eph/sb441-n16.bsp
+      HH_DE440_SPK: ${{ github.workspace }}/eph/de440s.bsp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: "Install (versions pinned: assist 1.2.3 needs rebound < 5)"
+        run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pytest
+      - name: Ephemeris cache
+        id: eph
+        uses: actions/cache@v4
+        with:
+          path: eph
+          # key = the URLs below (change the key when a URL changes)
+          key: eph-v1-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
+      - name: Download ephemerides
+        if: steps.eph.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p eph
+          curl -fL --retry 5 -o eph/linux_p1550p2650.440 https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440
+          curl -fL --retry 5 -o eph/sb441-n16.bsp https://ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp
+          curl -fL --retry 5 -o eph/de440s.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
+          curl -fL --retry 5 -o eph/de421.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/a_old_versions/de421.bsp
+          ls -l eph
+      - name: DE421 for the N-body code (hh/integrate.py hard-codes /home/claude/eph/de421.bsp)
+        run: |
+          sudo mkdir -p /home/claude/eph
+          sudo cp eph/de421.bsp /home/claude/eph/de421.bsp
+      - name: ASSIST must import (the run FAILS, never skips, without it)
+        run: python -c "import assist, rebound, reboundx; print('rebound', rebound.__version__, 'assist', assist.__version__)"
       - name: Envelope run (ASSIST)
         shell: bash          # bash -eo pipefail: a crash in python fails the step even though it is piped into tee
         env:
           HH_BACKEND: assist
           PYTHONPATH: ${{ github.workspace }}
         run: |
-          if [ "${{ inputs.selftest }}" = "true" ]; then
-            OUT=results/envelope_selftest; N=4; C=10
-          else
-            OUT=results/envelope; N=${{ inputs.n_objects }}; C=${{ inputs.clones }}
-          fi
-          echo "OUT=$OUT" >> "$GITHUB_ENV"
-          python -m hh.envelope --n-objects "$N" --clones "$C" --seed "${{ inputs.seed }}" \
-            --gate-modes "${{ inputs.gate_modes }}" --workers 4 --out "$OUT" 2>&1 | tee envelope.log
+          python -m hh.envelope --n-objects "${{ inputs.n_objects }}" --clones "${{ inputs.clones }}" --seed "${{ inputs.seed }}" \
+            --gate-modes "${{ inputs.gate_modes }}" --workers 4 --n-shards "${{ inputs.n_shards }}" --shard "${{ matrix.shard }}" \
+            --out results/envelope 2>&1 | tee envelope.log
       - name: Save logs next to the results
         if: always()
+        shell: bash
         run: |
-          mkdir -p "${OUT:-results/envelope}"
-          cp pytest.log envelope.log "${OUT:-results/envelope}/" || true
+          mkdir -p "results/envelope/shard_${{ matrix.shard }}"
+          cp envelope.log "results/envelope/shard_${{ matrix.shard }}/" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: envelope-results
-          path: |
-            ${{ env.OUT }}
-      - name: Commit results to branch envelope-results (full run uses envelope-results-RUNID, self-test uses envelope-selftest)
+          name: shard-${{ matrix.shard }}
+          path: results/envelope/shard_${{ matrix.shard }}
+
+  combine:
+    if: ${{ always() && !inputs.selftest && needs.plan.result == 'success' }}
+    needs: [plan, tests, shards]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: "Install (versions pinned: assist 1.2.3 needs rebound < 5)"
+        run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pytest
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: shard-*
+          path: shards
+      - name: Combine shards (an incomplete set marks the run FAILED, never silently valid)
+        shell: bash
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          mkdir -p shards results/envelope
+          python -m hh.envelope --combine shards/shard-* --seed "${{ inputs.seed }}" --n-objects "${{ inputs.n_objects }}" \
+            --gate-modes "${{ inputs.gate_modes }}" --allow-incomplete --out results/envelope 2>&1 | tee combine.log
+          cp combine.log results/envelope/
+          cp -r shards results/envelope/shards
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combined
+          path: results/envelope
+      - name: Fail unless every shard succeeded and the combined run is valid
+        shell: bash
+        run: |
+          test "${{ needs.shards.result }}" = "success"
+          test "${{ needs.tests.outputs.passed }}" = "success"   # require_tests=false may run shards, never save them
+          python3 -c "import json,sys; s=json.load(open('results/envelope/cells.json')); print(s['run_status']); sys.exit(0 if s['run_valid'] else 1)"
+      - name: Commit results to branch envelope-results (new branch envelope-results-RUNID per full run, plain push)
         if: success()
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ "${{ inputs.selftest }}" = "true" ]; then
-            BRANCH=envelope-selftest; PUSH="--force-with-lease"      # self-test branch may be overwritten
-            git fetch origin envelope-selftest:refs/remotes/origin/envelope-selftest || true
-          else
-            BRANCH="envelope-results-${{ github.run_id }}"; PUSH=""   # new branch per full run, never overwritten
-          fi
+          BRANCH="envelope-results-${{ github.run_id }}"
           git checkout -B "$BRANCH"
-          git add -f "$OUT"
-          git commit -m "envelope results (run ${{ github.run_id }}, backend assist)" || echo "nothing to commit"
-          git push $PUSH origin "$BRANCH"
+          git add -f results/envelope
+          git commit -m "envelope results (run ${{ github.run_id }}, backend assist, ${{ inputs.n_shards }} shards)" || echo "nothing to commit"
+          git push origin "$BRANCH"

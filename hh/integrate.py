@@ -6,7 +6,7 @@ of de421.bsp, read with jplephem). No asteroid perturbers, no relativity (stated
 ASSIST was tried first and could not read DE421 here (it returned inf states), so it is not used.
 Elements from SBDB are heliocentric ecliptic J2000, TDB.
 """
-import json, math, urllib.parse, urllib.request
+import json, math, os, urllib.parse, urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -157,10 +157,40 @@ def run_back(ep, states, t_end_jd, sample_dt=0.05, windows=None, betas=None):
     return T[o], D[o], V[o]
 
 
+class BudgetExceeded(RuntimeError):
+    """A wall-clock budget ran out inside an ASSIST pass (PROTOCOL A6)."""
+
+
+# A6: all particles of a group share one IAS15 step, so one clone caught in a tight geocentric orbit drags the whole
+# group down to the MIN_DT floor for decades of simulated time. A group that overruns its budget is re-run one particle
+# at a time; a particle that overruns its own budget gets NaN distances (= not recovered) and is counted as a timeout.
+GROUP_BUDGET_S = float(os.environ.get("HH_GROUP_BUDGET_S", "900"))
+CLONE_BUDGET_S = float(os.environ.get("HH_CLONE_BUDGET_S", "60"))
+
+
+def _integrate_budgeted(ep, states, grid, betas=None):
+    try:
+        return _integrate_assist(ep, states, grid, betas, budget=GROUP_BUDGET_S)
+    except BudgetExceeded:
+        print(f"[A6] group of {len(states)} over {GROUP_BUDGET_S:.0f}s: re-running one particle at a time", flush=True)
+    T = np.array(grid, dtype=float)
+    D = np.full((len(grid), len(states)), np.nan)
+    V = np.full((len(grid), len(states)), np.nan)
+    n_to = 0
+    for k, st in enumerate(states):
+        try:
+            _, d, v = _integrate_assist(ep, [st], grid, None if betas is None else [betas[k]], budget=CLONE_BUDGET_S)
+            D[:, k], V[:, k] = d[:, 0], v[:, 0]
+        except BudgetExceeded:
+            n_to += 1
+    print(f"[A6] {n_to} of {len(states)} particles timed out (counted as not recovered)", flush=True)
+    return T, D, V
+
+
 def _integrate(ep, states, grid, betas=None):
     """One monotonic pass (forward or backward) over the sample times in grid."""
     if backend() == "assist":
-        return _integrate_assist(ep, states, grid, betas)
+        return _integrate_budgeted(ep, states, grid, betas)
     sim = rebound.Simulation()
     sim.integrator = "ias15"
     sim.t = ep
@@ -282,8 +312,11 @@ def _check_status(sim, where):
         raise RuntimeError(f"ASSIST integration failed at {where}: REBOUND exit status {st}")
 
 
-def _integrate_assist(ep, states, grid, betas=None):
-    """ASSIST version of _integrate: same arguments and return values (T, D, V = geocentric distance, speed)."""
+def _integrate_assist(ep, states, grid, betas=None, budget=None):
+    """ASSIST version of _integrate: same arguments and return values (T, D, V = geocentric distance, speed).
+    budget: wall-clock seconds; raises BudgetExceeded when it runs out (checked at every sample time)."""
+    import time as _time
+    t_start = _time.monotonic()
     if betas is not None and len(betas) != len(states):
         raise ValueError("betas must have one entry per state")
     sim, ex, eph = _assist_sim(ep, states, betas)
@@ -293,6 +326,8 @@ def _integrate_assist(ep, states, grid, betas=None):
     for tj in grid:
         ex.integrate_or_interpolate(tj - eph.jd_ref)
         _check_status(sim, f"t={tj}")
+        if budget is not None and _time.monotonic() - t_start > budget:
+            raise BudgetExceeded(f"t={tj}")
         er, ev = _pvec(eph.get_particle("Earth", tj - eph.jd_ref))
         P = np.array([[p.x, p.y, p.z] for p in sim.particles]) - er
         Vv = np.array([[p.vx, p.vy, p.vz] for p in sim.particles]) - ev
