@@ -1,0 +1,12 @@
+[    0.0s] drew 60 departures, shard 11/20 keeps 3
+class days: 508 candidates, borrowed ['2021 BP1', '2020 TH3', '2017 DS37', '2020 BL11', '2026 VP8']
+class month: 312 candidates, borrowed ['2016 RZ', '2023 PC', '2015 PS228', '2017 HK1', '2019 UO1']
+class year: 90 candidates, borrowed ['2020 AD1', '2026 GM1', '2018 DX1', '2019 RY', '2019 QW2']
+class multi-year: 158 candidates, borrowed ['2020 SH6', '2016 CH30', '2015 DJ215', '341843', '490581']
+[    0.2s] borrowed covariances ready
+[    4.4s] forward pass D00502: pass at 44.0 yr
+[    4.4s] forward pass D00800: no pass
+[    4.4s] forward pass D00950: no pass
+[    4.4s] forward passes done: 1 survive, 2 excluded (no Earth pass < 0.05 au >= 365 d after departure)
+[ 1220.9s] D00502 SA Marsa-6: ok 1217s (years back 44.0)
+[ 1221.4s] shard 11 done: 1 objects, 0 unbound, 2 no pass

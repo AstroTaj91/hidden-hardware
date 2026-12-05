@@ -1,0 +1,95 @@
+combined 20 shards in 0.0s
+{
+ "backend": "nbody",
+ "n_drawn": 60,
+ "n_surviving": 33,
+ "excluded": {
+  "no_earth_pass": 27,
+  "unbound_or_invalid_orbit_at_discovery": 0,
+  "total": 27
+ },
+ "run_status": "valid",
+ "control_gate": {
+  "gravity_only": {
+   "n_objects": 33,
+   "control_recovered": 6,
+   "fraction": 0.18181818181818182,
+   "gated": false,
+   "passed": false,
+   "by_years_back": {
+    "0-5": {
+     "n": 2,
+     "control_recovered": 2,
+     "fraction": 1.0,
+     "at_least_95pct": true
+    },
+    "5-15": {
+     "n": 6,
+     "control_recovered": 1,
+     "fraction": 0.16666666666666666,
+     "at_least_95pct": false
+    },
+    "15-30": {
+     "n": 10,
+     "control_recovered": 2,
+     "fraction": 0.2,
+     "at_least_95pct": false
+    },
+    "30-67": {
+     "n": 15,
+     "control_recovered": 1,
+     "fraction": 0.06666666666666667,
+     "at_least_95pct": false
+    }
+   },
+   "control_ok_through_bin": "0-5",
+   "label": "model-mismatch mode: the truth carries sunlight pressure that this mode ignores; no sweep claim may rest on a cell older than the bin where control recovery drops below 95%"
+  },
+  "with_srp": {
+   "n_objects": 33,
+   "control_recovered": 33,
+   "fraction": 1.0,
+   "gated": true,
+   "passed": true,
+   "by_years_back": {
+    "0-5": {
+     "n": 2,
+     "control_recovered": 2,
+     "fraction": 1.0,
+     "at_least_95pct": true
+    },
+    "5-15": {
+     "n": 6,
+     "control_recovered": 6,
+     "fraction": 1.0,
+     "at_least_95pct": true
+    },
+    "15-30": {
+     "n": 10,
+     "control_recovered": 10,
+     "fraction": 1.0,
+     "at_least_95pct": true
+    },
+    "30-67": {
+     "n": 15,
+     "control_recovered": 15,
+     "fraction": 1.0,
+     "at_least_95pct": true
+    }
+   },
+   "control_ok_through_bin": "30-67",
+   "label": "best case (sunlight pressure on)"
+  }
+ },
+ "runtime_seconds": 8459.234790325165
+}
+gravity_only
+  days        0-5: 2/2 amber  5-15: 4/6 amber  15-30: 4/10 amber  30-67: 6/15 amber
+  month       0-5: 2/2 amber  5-15: 2/6 amber  15-30: 7/10 amber  30-67: 4/15 amber
+  year        0-5: 2/2 amber  5-15: 2/6 amber  15-30: 2/10 red  30-67: 3/15 red
+  multi-year  0-5: 2/2 amber  5-15: 2/6 amber  15-30: 2/10 red  30-67: 3/15 red
+with_srp
+  days        0-5: 2/2 amber  5-15: 5/6 amber  15-30: 6/10 amber  30-67: 7/15 amber
+  month       0-5: 2/2 amber  5-15: 2/6 amber  15-30: 8/10 green  30-67: 7/15 amber
+  year        0-5: 2/2 amber  5-15: 5/6 amber  15-30: 10/10 green  30-67: 14/15 green
+  multi-year  0-5: 2/2 amber  5-15: 6/6 amber  15-30: 10/10 green  30-67: 14/15 green

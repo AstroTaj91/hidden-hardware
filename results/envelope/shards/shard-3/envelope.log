@@ -1,0 +1,17 @@
+[    0.1s] drew 60 departures, shard 3/20 keeps 3
+class days: 508 candidates, borrowed ['2021 BP1', '2020 TH3', '2017 DS37', '2020 BL11', '2026 VP8']
+class month: 312 candidates, borrowed ['2016 RZ', '2023 PC', '2015 PS228', '2017 HK1', '2019 UO1']
+class year: 90 candidates, borrowed ['2020 AD1', '2026 GM1', '2018 DX1', '2019 RY', '2019 QW2']
+class multi-year: 158 candidates, borrowed ['2020 SH6', '2016 CH30', '2015 DJ215', '341843', '490581']
+[    0.2s] borrowed covariances ready
+[    4.1s] forward pass D00163: pass at 36.0 yr
+[    4.1s] forward pass D00709: pass at 29.0 yr
+[    4.1s] forward pass D00889: no pass
+[    4.1s] forward passes done: 2 survive, 1 excluded (no Earth pass < 0.05 au >= 365 d after departure)
+[A6] group of 405 over 900s: re-running one particle at a time
+[A6] 0 of 405 particles timed out (counted as not recovered)
+[A6] group of 405 over 900s: re-running one particle at a time
+[A6] 0 of 405 particles timed out (counted as not recovered)
+[ 2250.3s] D00163 Agena D 6933: ok 2246s (years back 36.0)
+[ 2250.3s] D00709 Clementine 1: ok 114s (years back 29.0)
+[ 2250.9s] shard 3 done: 2 objects, 0 unbound, 1 no pass
