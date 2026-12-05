@@ -280,3 +280,14 @@ Run 2018 AV2, 2023 NM, 6Q0B44E, XL8D89E, 2010 KQ and WT1190F through the full pi
 **State of the claim:** no candidate stands. Population: no excess at T1. Method: works for recent launches and well-observed objects; fails on a short arc traced 54 years back.
 
 **Next:** J002E3 and 2018 AV2 (Track B) once their astrometry or orbits are found; envelope mapping by injection; our own orbit refits with a sunlight term from MPC astrometry for every long-arc Earth-like object; an independent code audit (running).
+
+### 5 Dec 2026, later: novelty blind spots re-run (Fable judge)
+
+**Verdict: still PARTIAL OVERLAP. K1 (prior art) not tripped.** Ran: Google Scholar pages 1–3 and cited-by chases (Battle 2024: 8; WE0913A paper: 10; Jorgensen 2003 on J002E3: 17; Loeb & Cloete: 7), OpenAlex citers, ESA NEO and Debris 2023 and SDC9 2025 title scans, NTRS, full reads of Hibberd 2025 and McDowell 2025 and McDowell's 2019 IISL paper. **Not run: NASA ADS** (human-verification wall), AMOS, PDC abstract books, Arizona thesis tables of contents, MPML threads.
+
+New facts for the plan:
+- **Hibberd 2025** tested 6 dark comets against 17 Venera/Zond probes using the Earth Tisserand parameter. He proposed 2016 NJ33 = Venera 3, 2006 RH120 = Venera 6 and 2010 VL65 = Venera 12 (Blok-L stages). He did no backward integration, no A/m and no null test. All three go on Track B's referee list. 2016 NJ33 is one of the 23 asteroids with a JPL A1 fit (3.3σ).
+- **1998 KY26 = Phobos 1** was proposed in 2026 (Hibberd, Crowl, Gómez de Olea & Loeb; arXiv:2606.01288, 2609.24283) and rebutted (arXiv:2611.39768). Add it to Track B. Loeb's reply on 2005 VL1 is arXiv:2503.09668.
+- **McDowell 2025 (RNAAS)** counts 345 heliocentric objects in GCAT and calls a search reasonable, but does none. McDowell 2019 (IISL) describes only a small unfunded effort, with no formal link between asteroid observers and the space-tracking side.
+- **Routine-work risk, sharper now.** After the Tesla case (Jan 2025), MPC's Payne said the MPC is working with JPL on a system to filter artificial objects outside Earth orbit from its database. Nothing about it has been published. It would most likely match known ephemerides, not trace lost stages back, but it could pre-empt part of the registry. Ask Gray and the MPC before publishing.
+- MPC newsletter, Sep 2026: NEOCP object Sar2901 is held undesignated as possibly artificial.

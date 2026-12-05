@@ -115,7 +115,7 @@ def cov_clones(d, n, seed=1):
     return ep, out
 
 
-def run_back(ep, states, t_end_jd, sample_dt=0.05, windows=None):
+def run_back(ep, states, t_end_jd, sample_dt=0.05, windows=None, betas=None):
     """Integrate states (heliocentric eq.) from epoch ep back to t_end_jd.
 
     Returns times (JD) and geocentric distances (au) for every particle, sampled every sample_dt days
@@ -133,8 +133,18 @@ def run_back(ep, states, t_end_jd, sample_dt=0.05, windows=None):
     for r, v in states:
         sim.add(x=r[0] + sr[0], y=r[1] + sr[1], z=r[2] + sr[2],
                 vx=v[0] + sv[0], vy=v[1] + sv[1], vz=v[2] + sv[2])
+    if betas is not None:          # solar radiation pressure on test particles (REBOUNDx)
+        import reboundx
+        rx = reboundx.Extras(sim)
+        rf = rx.load_force("radiation_forces")
+        rx.add_force(rf)
+        rf.params["c"] = 299792.458 * 86400.0 / AU_KM     # au/day
+        sim.particles[0].params["radiation_source"] = 1
+        for k, b in enumerate(betas):
+            sim.particles[nb + k].params["beta"] = float(b)
     sim.dt = -0.5
     ie = 3   # Earth's index
+    rx_ref = rx if betas is not None else None   # keep REBOUNDx alive during the run
     grid = []
     t = ep
     windows = sorted(windows or [], key=lambda w: -w[1])
