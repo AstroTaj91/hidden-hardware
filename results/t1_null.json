@@ -1,0 +1,16 @@
+{
+ "n_departures": 646,
+ "n_approaches": 3344,
+ "n_departure_like": 208,
+ "matched_objects": 23,
+ "null_mean": 20.4745,
+ "null_sd": 4.0478821314361415,
+ "p_population": 0.302,
+ "candidates_under_5pct": [
+  "2012 EP10",
+  "2016 FZ13",
+  "2021 WR4"
+ ],
+ "shifts": 2000,
+ "seed": 20261205
+}
