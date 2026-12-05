@@ -1,0 +1,72 @@
+name: k2-retry
+# PROTOCOL A7: K2 retry of the method proof with JPL current orbits including their fitted SRP term.
+# Outputs go to a new branch k2-retry-<run_id>, never main.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash          # bash -eo pipefail: a crash in python fails the step even when piped into tee
+
+jobs:
+  rerun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      HH_BACKEND: assist
+      HH_EPH_PLANETS: ${{ github.workspace }}/eph/linux_p1550p2650.440
+      HH_EPH_ASTEROIDS: ${{ github.workspace }}/eph/sb441-n16.bsp
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pytest
+      - name: Ephemeris cache
+        id: eph
+        uses: actions/cache@v4
+        with:
+          path: eph
+          key: eph-v2-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
+      - name: Download ephemerides
+        if: steps.eph.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p eph
+          curl -fL --retry 5 -o eph/linux_p1550p2650.440 https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440
+          curl -fL --retry 5 -o eph/sb441-n16.bsp https://ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp
+          curl -fL --retry 5 -o eph/de440s.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
+          curl -fL --retry 5 -o eph/de421.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/a_old_versions/de421.bsp
+      - name: DE421 path used by the N-body code and by the Sun/Earth fallbacks
+        run: |
+          sudo mkdir -p /home/claude/eph
+          sudo cp eph/de421.bsp /home/claude/eph/de421.bsp
+      - name: ASSIST must import (fail, never fall back)
+        run: python -c "import assist, rebound; print('rebound', rebound.__version__, 'assist', assist.__version__)"
+      - name: K2 retry with JPL's current orbits and their fitted SRP term (PROTOCOL A7)
+        shell: bash
+        run: python -m hh.k2_retry 2>&1 | tee k2_retry.log
+      - name: Collect
+        run: |
+          test -s results/k2_retry.json
+          mkdir -p results/k2_retry
+          mv results/k2_retry.json results/k2_retry/
+          cp k2_retry.log results/k2_retry/
+          cp data/raw/sbdb_2020SO.json data/raw/sbdb_2022UQ1.json data/raw/sbdb_2018CN41.json results/k2_retry/ || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: k2-retry
+          path: results/k2_retry
+      - name: Commit to branch k2-retry-<run_id>
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BRANCH="k2-retry-${{ github.run_id }}"
+          git checkout -B "$BRANCH"
+          git add -f results/k2_retry
+          git commit -m "K2 retry (run ${{ github.run_id }})" || echo "nothing to commit"
+          git push origin "$BRANCH"

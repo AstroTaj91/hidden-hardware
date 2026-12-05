@@ -121,3 +121,12 @@ Why: in the second ASSIST self-test, one object froze for 3.8 h. All particles o
 2. A particle that runs over its own 60 s counts as **not recovered** (the cautious side). The count is reported per cell as `clones_timed_out`.
 3. A cell where more than 5 % of its clones timed out is **uncoloured** (note "A6"), whatever its recovery rate. A timed-out zero-error control counts as a control failure in the A3/A4 gate.
 4. Sharding: the 60 departures are drawn exactly as before. Shard I keeps draw positions with index % N == I, chosen before any forward pass. The covariance rotation "by object index" (A2) uses the draw position, which is fixed before any outcome is known. The merged result must equal an unsharded run (tested). A run with a missing, duplicated or failed shard, mixed commits or failing tests is FAILED and is not saved as a result.
+
+## A7. K2 retry with JPL's current orbits (added 6 Dec 2026, before the run)
+
+The method proof (K2) used early MPEC orbits with gravity only. Two of the three known artificial objects (2020 SO, 2022 UQ1) failed, likely because their arcs were short and their sunlight-pressure term was left out.
+
+- **Retry:** JPL's current SBDB orbit for each object, with its fitted non-gravitational terms (A1, A2, A3, where present) sampled jointly with the elements from JPL's covariance. Only the radial A1 term is integrated, as beta = A1 / GM_sun (valid for a 1/r^2 law; any non-standard g(r) is flagged). 300 clones, seed 20261206, ASSIST/DE440.
+- **Launch times (UTC):** 2020 SO / Surveyor 2, 1966-09-20 12:32; 2022 UQ1 / Lucy, 2021-10-16 09:34; 2018 CN41 / Falcon Heavy, 2018-02-06 20:45.
+- **Pass per object:** at least 5 % of clones within 75,000 km of Earth during [launch, launch + 1 d] with SRP on. **K2 passes if at least 2 of 3 pass.** A gravity-only run is reported beside it for comparison and does not count.
+- **Scope:** this tests the integrator and the departure test on the best available orbit. It does not show what discovery-time data can do; that is the envelope (A2). A pass here does not change any A2 rule.
