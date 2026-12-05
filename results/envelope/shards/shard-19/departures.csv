@@ -1,0 +1,4 @@
+didx,jcat,name,era,dep_date,dep_jd,status,disc_date,years_back,pass_au,vinf_kms,seconds
+19,D00682,SSI contamination cover,1980-99,1989-10-23 00:00,2447822.5,ok,2003-10-31 05:45,14.021190965093014,0.006653395833488516,2.449814397496078,290.7
+39,D00828,Philae,2000-09,2004-03-06 00:00,2453070.5,no_pass,,,,,
+59,D01118,Falcon 9-190 Stage 2,2010-23,2022-12-25 00:00,2459938.5,no_pass,,,,,

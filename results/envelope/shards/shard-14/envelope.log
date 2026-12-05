@@ -1,0 +1,13 @@
+[    0.0s] drew 60 departures, shard 14/20 keeps 3
+class days: 508 candidates, borrowed ['2021 BP1', '2020 TH3', '2017 DS37', '2020 BL11', '2026 VP8']
+class month: 312 candidates, borrowed ['2016 RZ', '2023 PC', '2015 PS228', '2017 HK1', '2019 UO1']
+class year: 90 candidates, borrowed ['2020 AD1', '2026 GM1', '2018 DX1', '2019 RY', '2019 QW2']
+class multi-year: 158 candidates, borrowed ['2020 SH6', '2016 CH30', '2015 DJ215', '341843', '490581']
+[    0.4s] borrowed covariances ready
+[    3.2s] forward pass D00603: pass at 48.0 yr
+[    3.2s] forward pass D00803: pass at 10.0 yr
+[    3.2s] forward pass D01043: no pass
+[    3.2s] forward passes done: 2 survive, 1 excluded (no Earth pass < 0.05 au >= 365 d after departure)
+[  267.6s] D00603 Small Probe 3 despin weight: ok 264s (years back 48.0)
+[  267.6s] D00803 Fregat: ok 160s (years back 10.0)
+[  268.2s] shard 14 done: 2 objects, 0 unbound, 1 no pass
