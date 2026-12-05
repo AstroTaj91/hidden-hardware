@@ -291,3 +291,24 @@ New facts for the plan:
 - **McDowell 2025 (RNAAS)** counts 345 heliocentric objects in GCAT and calls a search reasonable, but does none. McDowell 2019 (IISL) describes only a small unfunded effort, with no formal link between asteroid observers and the space-tracking side.
 - **Routine-work risk, sharper now.** After the Tesla case (Jan 2025), MPC's Payne said the MPC is working with JPL on a system to filter artificial objects outside Earth orbit from its database. Nothing about it has been published. It would most likely match known ephemerides, not trace lost stages back, but it could pre-empt part of the registry. Ask Gray and the MPC before publishing.
 - MPC newsletter, Sep 2026: NEOCP object Sar2901 is held undesignated as possibly artificial.
+
+### 5 Dec 2026, evening: independent code audit, fixes, corrected numbers, Track B
+
+**Audit (fresh Opus agent, 19 tests in tests/test_audit.py): 9 defects proven, all fixed; 2 run-log claims corrected.** After the fixes: 17 pass, 2 marked as known limits (strict xfail, reasons below).
+- **Fixed: GCAT dates were read in local time (+07, Da Nang), not UTC.** Every departure was 7 h early. **Fixed: the departure date per object** now follows PROTOCOL A1 exactly (earliest day-parseable SDate, else LDate). **Fixed: the match window's upper edge** is now inclusive, as A1 says. **Fixed: T2 launch times** are now true UTC. **Fixed: the integrator** now also runs forward over any window that lies after the orbit epoch. **Fixed: T2 no longer reports a window edge as the close approach**, and `approaches()` now finds minima at the first and last samples.
+- **Corrected T1 result (UTC, protocol-faithful; replaces the earlier 23 / 20.5 ± 4.0 / p = 0.30):** 22 matched objects against 20.8 ± 4.1 by chance, **p = 0.39, no excess.** Candidates under 5% chance: **2012 EP10 and 2016 FZ13** (2021 WR4 rises above 5%). The result no longer depends on the machine's time zone (checked).
+- **Corrected T2:** with true UTC launch times, 0 of 300 clones depart for every lead; the closest are 1.52 (2012 EP10), 2.93 (2016 FZ13) and 2.47 (2021 WR4) million km. Kills hold. Wording: what's shown is that they were **not at Earth at launch**, not that they are natural.
+- **Corrected integrator claim:** times match JPL to ≤ 2 min. Distances mostly match within about 500 km, but 2011 UD21's 1978 and 1979 passes differ by 5,254 and 2,376 km. That is well inside JPL's own 3-sigma uncertainty for those passes. Cause: our model has no asteroid perturbers or relativity, and uses DE421 rather than DE441.
+- **Corrected method proof: 1 of 3 passes, and that one only as a plumbing check.**
+  - **2018 CN41:** closest pass at 02:33 TDB at 7,016 km (finer sampling), 5.8 h after launch. Its MPEC arc starts 1 day after launch, so this is a short backward step, not a long test.
+  - **2022 UQ1: FAIL** under our own departure rule. Closest pass 4 h *before* launch at 478,700 km; 485,000 km at launch; a 1983 pass is almost as close (520,000 km).
+  - **2020 SO: FAIL** (1-month arc).
+  - **K2 stands:** the pass mark (3 of 4 blind) is not met. The sweep may not claim a launch match on a short-arc object.
+
+**Track B, 2018 AV2: KILLED (identifiability).** Gray's Find_Orb orbit (AMR 0.0145 m²/kg) was run with 100 clones and sunlight pressure (REBOUNDx), back to 1957. The nominal orbit's last slow pass is 28 Sep 1986 (2.08 million km, 0.07 km/s). Clone passes inside 0.003 au scatter from 1961 to 1986 (25 of 100 in 1986). No single launch can be named, as Gray's own pseudo-MPEC also says. **Kill Swarm: resolved killed in the ledger** (kill-swarm fd5a899). The registered forecast was p_kill 0.72 with identifiability as the top cause (0.40), the first prospective P1 forecast to resolve, and its top cause was right.
+
+**Where Mission 11 stands:** no candidate stands. No population excess at T1. The method reaches back only as far as an object's arc allows. Next, in order:
+1. **Envelope mapping:** plant synthetic stages from real GCAT launches, with realistic survey arcs, and measure how far back each arc length can reach. This sets which part of the catalogue can be judged at all.
+2. **The real sweep:** only the long-arc Earth-like objects (280 with arcs over a year), with our own refits including sunlight pressure.
+3. **2023 NM and J002E3; refereeing** 2016 NJ33 / Venera 3, 2006 RH120 / Venera 6, 2010 VL65 / Venera 12 and 1998 KY26 / Phobos 1.
+4. **Bill Gray email** (draft in Taj's Tempus Gmail, not sent).

@@ -4,7 +4,7 @@ Usage: python -m hh.t1_screen [--shifts 2000] [--seed 20261205]
 Writes results/t1_matches.csv, results/t1_candidates.csv and results/t1_null.json.
 """
 import argparse, csv, json, re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -22,7 +22,7 @@ def gcat_day(s):
     m = re.match(r"\s*(\d{4})\s+([A-Z][a-z]{2})\s+(\d{1,2})\b", s or "")
     if not m or m.group(2) not in MON:
         return None
-    d = datetime(int(m.group(1)), MON[m.group(2)], int(m.group(3)))
+    d = datetime(int(m.group(1)), MON[m.group(2)], int(m.group(3)), tzinfo=timezone.utc)   # UTC, not local time
     return d.timestamp() / 86400.0 + JD_UNIX
 
 
@@ -43,21 +43,29 @@ def tsigma_days(s):
 
 
 def load_departures():
+    """One departure epoch per object (PROTOCOL A1): the earliest day-parseable SDate over the object's rows
+    (start of its heliocentric phase); only if no row has one, the earliest LDate."""
     lines = HCO.read_text().splitlines()
     hdr = lines[0].lstrip("#").split("\t")
-    seen = {}
+    rows = {}
     for ln in lines:
         if not ln or ln.startswith("#"):
             continue
         r = dict(zip(hdr, [c.strip() for c in ln.split("\t")]))
-        jd = gcat_day(r.get("SDate")) or gcat_day(r.get("LDate"))
-        if jd is None:
-            continue
-        key = r["JCAT"]
-        if key not in seen or jd < seen[key]["jd"]:
-            seen[key] = {"jd": jd, "jcat": key, "piece": r["Piece"], "type": r["Type"], "name": r["Name"],
-                         "ldate": r["LDate"], "sdate": r["SDate"], "drymass": r["DryMass"]}
-    return sorted(seen.values(), key=lambda d: d["jd"])
+        rows.setdefault(r["JCAT"], []).append(r)
+    out = []
+    for key, rs in rows.items():
+        sd = [(gcat_day(r.get("SDate")), r) for r in rs if gcat_day(r.get("SDate")) is not None]
+        if sd:
+            jd, r = min(sd, key=lambda x: x[0]); src = "SDate"
+        else:
+            ld = [(gcat_day(r.get("LDate")), r) for r in rs if gcat_day(r.get("LDate")) is not None]
+            if not ld:
+                continue
+            jd, r = min(ld, key=lambda x: x[0]); src = "LDate"
+        out.append({"jd": jd, "jcat": key, "piece": r["Piece"], "type": r["Type"], "name": r["Name"],
+                    "ldate": r["LDate"], "sdate": r["SDate"], "drymass": r["DryMass"], "dep_from": src})
+    return sorted(out, key=lambda d: d["jd"])
 
 
 def load_approaches():
@@ -79,7 +87,8 @@ def match(apps, dep_jd, dmin_max=0.003, base_w=5.0, cap=60.0):
         if a["dist_min"] > dmin_max:
             continue
         w = min(base_w + a["tsig"], cap)
-        lo, hi = np.searchsorted(dep_jd, [a["jd"] - w, a["jd"] + w])
+        lo = np.searchsorted(dep_jd, a["jd"] - w, side="left")
+        hi = np.searchsorted(dep_jd, a["jd"] + w, side="right")   # both edges inclusive (A1)
         pairs += [(i, j) for j in range(lo, hi)]
     return pairs
 

@@ -14,13 +14,17 @@ def test(des, launch_jd, n=300, seed=20261205):
     m = (T >= launch_jd) & (T <= launch_jd + 1)
     dmin = D[m].min(axis=0)
     w = (T >= launch_jd - 2) & (T <= launch_jd + 12)
-    k = D[w].argmin(axis=0)
-    tca = T[w][k]
+    Tw, Dw = T[w], D[w]
+    # nearest local minimum of geocentric distance (not a window edge); edges flagged
+    k = Dw.argmin(axis=0)
+    edge = (k == 0) | (k == len(Tw) - 1)
+    tca = Tw[k]
     return {"des": des, "launch_jd": launch_jd, "clones": n, "cov_epoch": ep,
             "nominal_min_dist_launch_day_km": float(dmin[0] * AU_KM),
             "frac_depart": float((dmin[1:] < 0.0005).mean()),
             "dmin_launch_day_km_pct": [float(x * AU_KM) for x in np.percentile(dmin[1:], [0, 5, 50, 95])],
-            "nominal_ca_jd": float(tca[0]), "nominal_ca_km": float(D[w][k[0], 0] * AU_KM),
+            "nominal_ca_jd": float(tca[0]), "nominal_ca_km": float(Dw[k[0], 0] * AU_KM),
+            "nominal_ca_at_window_edge": bool(edge[0]),
             "ca_minus_launch_days_pct": [float(x) for x in np.percentile(tca[1:] - launch_jd, [5, 50, 95])]}
 
 if __name__ == "__main__":

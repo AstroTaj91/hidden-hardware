@@ -116,10 +116,36 @@ def cov_clones(d, n, seed=1):
 
 
 def run_back(ep, states, t_end_jd, sample_dt=0.05, windows=None, betas=None):
-    """Integrate states (heliocentric eq.) from epoch ep back to t_end_jd.
+    """Integrate states (heliocentric eq., at epoch ep) back to t_end_jd, and also forward over any part of a
+    window that lies after the epoch (so a close approach just after the covariance epoch is not lost).
 
-    Returns times (JD) and geocentric distances (au) for every particle, sampled every sample_dt days
-    inside the given windows [(jd0, jd1), ...] and every 2 days elsewhere."""
+    Returns times (JD, descending), geocentric distances (au) and speeds (au/day) for every particle, sampled
+    every sample_dt days inside the windows [(jd0, jd1), ...] and every 2 days elsewhere."""
+    windows = list(windows or [])
+    back = []
+    t = ep
+    while t > t_end_jd:
+        inwin = any(w0 - 2 <= t <= w1 + 2 for w0, w1 in windows)
+        t = max(t - (sample_dt if inwin else 2.0), t_end_jd)
+        back.append(t)
+    t_fwd_end = max([w1 for _, w1 in windows if w1 > ep] or [ep])
+    fwd = []
+    t = ep
+    while t < t_fwd_end:
+        t = min(t + sample_dt, t_fwd_end)
+        fwd.append(t)
+    parts = []
+    if fwd:
+        parts.append(_integrate(ep, states, fwd, betas))
+    if back:
+        parts.append(_integrate(ep, states, back, betas))
+    T = np.concatenate([p[0] for p in parts]); D = np.vstack([p[1] for p in parts]); V = np.vstack([p[2] for p in parts])
+    o = np.argsort(-T)
+    return T[o], D[o], V[o]
+
+
+def _integrate(ep, states, grid, betas=None):
+    """One monotonic pass (forward or backward) over the sample times in grid."""
     sim = rebound.Simulation()
     sim.integrator = "ias15"
     sim.t = ep
@@ -142,17 +168,9 @@ def run_back(ep, states, t_end_jd, sample_dt=0.05, windows=None, betas=None):
         sim.particles[0].params["radiation_source"] = 1
         for k, b in enumerate(betas):
             sim.particles[nb + k].params["beta"] = float(b)
-    sim.dt = -0.5
+    sim.dt = -0.5 if grid[0] < ep else 0.5
     ie = 3   # Earth's index
     rx_ref = rx if betas is not None else None   # keep REBOUNDx alive during the run
-    grid = []
-    t = ep
-    windows = sorted(windows or [], key=lambda w: -w[1])
-    while t > t_end_jd:
-        inwin = any(w0 - 2 <= t <= w1 + 2 for w0, w1 in windows)
-        t -= sample_dt if inwin else 2.0
-        t = max(t, t_end_jd)
-        grid.append(t)
     T, D, V = [], [], []
     for tj in grid:
         sim.integrate(tj, exact_finish_time=1)

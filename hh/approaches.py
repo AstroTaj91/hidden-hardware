@@ -13,8 +13,10 @@ def approaches(a, e, i, node, peri, M, ep, t_end=2436115.5, dmax=0.05, step=0.05
     T, D, V = run_back(ep, st, t_end, sample_dt=step, windows=[(t_end, ep)])
     d, vv = D[:, 0], V[:, 0]
     out = []
-    for k in range(1, len(d) - 1):
-        if d[k] < d[k - 1] and d[k] < d[k + 1] and d[k] < dmax:
+    for k in range(len(d)):          # edges count too (e.g. a discovery pass right next to the epoch)
+        lo = d[k - 1] if k > 0 else np.inf
+        hi = d[k + 1] if k < len(d) - 1 else np.inf
+        if d[k] < lo and d[k] < hi and d[k] < dmax:
             out.append((T[k], d[k], vv[k] * AU_KM / 86400.0))
     return out
 
