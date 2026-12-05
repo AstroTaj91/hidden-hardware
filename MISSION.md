@@ -312,3 +312,15 @@ New facts for the plan:
 2. **The real sweep:** only the long-arc Earth-like objects (280 with arcs over a year), with our own refits including sunlight pressure.
 3. **2023 NM and J002E3; refereeing** 2016 NJ33 / Venera 3, 2006 RH120 / Venera 6, 2010 VL65 / Venera 12 and 1998 KY26 / Phobos 1.
 4. **Bill Gray email** (draft in Taj's Tempus Gmail, not sent).
+
+### 5 Dec 2026, ~20:30 Da Nang: envelope build exposes an integrator limit (PROTOCOL A3)
+
+The envelope builder (Sonnet) added a zero-error control: the exact truth orbit, traced back through the same pipeline. For departures older than about 10 years the control **missed Earth by 1e4–1e7 km**. The cause is our N-body model: planets started from DE421 at the discovery epoch drift slightly off the true ephemeris over decades, and Earth encounters amplify the error. The auditor's earlier check (Earth 2,765 km off after 54 years) was right but missed this amplification.
+
+- **Consequence:** the T2 kills (2012 EP10, 2016 FZ13, 2021 WR4) and the 2018 AV2 trace are **PROVISIONAL** until re-run on an ephemeris-driven integrator. The 2018 AV2 Kill Swarm resolution stands, because the chaos that kills it is physical and Gray's own analysis agrees, but it will be re-checked.
+- **Fix (A3, pre-registered before the full run):**
+  - Switch to ASSIST with JPL DE440 plus 16 asteroids, run on GitHub Actions (public repo, free).
+  - Start offset 14,960 km.
+  - v_inf read as hyperbolic excess.
+  - **Control gate:** a run counts only if the zero-error control is recovered for at least 95% of objects.
+- Builder round 2 (ASSIST backend, Actions workflows envelope.yml and rerun-t2.yml) under way; an Opus audit follows before any run is trusted.

@@ -9,6 +9,7 @@ sys.path.insert(0, str(ROOT))
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "slow: takes more than ~5 s (N-body runs with many clones)")
+    config.addinivalue_line("markers", "network: needs ssd-api.jpl.nasa.gov unless data/raw already has the SBDB files")
 
 
 @pytest.fixture

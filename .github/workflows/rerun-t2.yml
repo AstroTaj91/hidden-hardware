@@ -1,0 +1,68 @@
+name: rerun-t2
+# PROTOCOL A3 item 5: re-run the earlier N-body results on ASSIST (DE440 + sb441-n16).
+# Outputs go to branch `assist-reruns` (force-with-lease, never main), directory results/assist_reruns.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  rerun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      HH_BACKEND: assist
+      HH_EPH_PLANETS: ${{ github.workspace }}/eph/linux_p1550p2650.440
+      HH_EPH_ASTEROIDS: ${{ github.workspace }}/eph/sb441-n16.bsp
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install rebound assist reboundx jplephem numpy scipy pytest
+      - name: Ephemeris cache
+        id: eph
+        uses: actions/cache@v4
+        with:
+          path: eph
+          key: eph-v1-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
+      - name: Download ephemerides
+        if: steps.eph.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p eph
+          curl -fL --retry 5 -o eph/linux_p1550p2650.440 https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440
+          curl -fL --retry 5 -o eph/sb441-n16.bsp https://ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp
+          curl -fL --retry 5 -o eph/de440s.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
+          curl -fL --retry 5 -o eph/de421.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de421.bsp
+      - name: DE421 path used by the N-body code and by the Sun/Earth fallbacks
+        run: |
+          sudo mkdir -p /home/claude/eph
+          sudo cp eph/de421.bsp /home/claude/eph/de421.bsp
+      - name: T2 departure test (2012 EP10, 2016 FZ13, 2021 WR4)
+        run: python -m hh.t2_departure "2012 EP10" 2443392.038888889 "2016 FZ13" 2457461.896527778 "2021 WR4" 2459542.764583333 2>&1 | tee t2.log
+      - name: Method-proof approaches
+        run: python -m hh.approaches data/method_proof_elements.json 2>&1 | tee approaches.log
+      - name: CAD plumbing check
+        run: python -m hh.check_cad "1991 VG" "2014 WX202" "2011 UD21" "2012 EP10" "469219" 2>&1 | tee check_cad.log
+      - name: Collect outputs
+        run: |
+          mkdir -p results/assist_reruns
+          cp results/t2_departure.json results/assist_reruns/t2_departure_assist.json
+          cp results/method_proof_approaches.json results/assist_reruns/method_proof_approaches_assist.json
+          cp t2.log approaches.log check_cad.log results/assist_reruns/
+          git checkout -- results/t2_departure.json results/method_proof_approaches.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assist-reruns
+          path: results/assist_reruns
+      - name: Commit to branch assist-reruns
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin assist-reruns:refs/remotes/origin/assist-reruns || true
+          git checkout -B assist-reruns
+          git add -f results/assist_reruns
+          git commit -m "ASSIST re-runs of T2, method-proof approaches and CAD check (run ${{ github.run_id }})" || echo "nothing to commit"
+          git push --force-with-lease origin assist-reruns

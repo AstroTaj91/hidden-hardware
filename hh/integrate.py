@@ -146,6 +146,8 @@ def run_back(ep, states, t_end_jd, sample_dt=0.05, windows=None, betas=None):
 
 def _integrate(ep, states, grid, betas=None):
     """One monotonic pass (forward or backward) over the sample times in grid."""
+    if backend() == "assist":
+        return _integrate_assist(ep, states, grid, betas)
     sim = rebound.Simulation()
     sim.integrator = "ias15"
     sim.t = ep
@@ -182,3 +184,106 @@ def _integrate(ep, states, grid, betas=None):
         D.append(np.linalg.norm(P, axis=1))
         V.append(np.linalg.norm(Vv, axis=1))
     return np.array(T), np.array(D), np.array(V)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Optional backend: ASSIST (ephemeris-driven, JPL DE440 + sb441-n16), selected with HH_BACKEND=assist.
+# Default (HH_BACKEND unset or "nbody") is the N-body code above, unchanged.
+#   HH_EPH_PLANETS   path of the planets file (linux_p1550p2650.440)
+#   HH_EPH_ASTEROIDS path of the asteroid file (sb441-n16.bsp)
+# ASSIST works in barycentric ICRF, au and days, with time = JD - ephem.jd_ref; planets, Moon and the 16
+# asteroids come from the ephemeris (the simulation holds only test particles). API verified against the
+# installed assist 1.2.3 python sources (assist/ephem.py, assist/extras.py): Ephem(planets, asteroids),
+# Ephem.jd_ref, Ephem.get_particle(name, t), Extras(sim, ephem), Extras.forces (list of upper-case names),
+# Extras.alpha/nk/nm/nn/r0 (plain fields), Extras.particle_params (flat float64 array, A1,A2,A3 per particle),
+# Extras.integrate_or_interpolate(t).
+import os
+
+_ephem = None
+SUN_GM_AU = BODIES[0][1] * GM_UNIT            # au^3/day^2
+_ASSIST_FORCES = ["SUN", "PLANETS", "ASTEROIDS", "EARTH_HARMONICS", "SUN_HARMONICS", "GR_EIH"]
+
+
+def backend():
+    return os.environ.get("HH_BACKEND", "nbody").strip().lower()
+
+
+def reset_ephem():
+    """Drop the cached ASSIST ephemeris (call in forked workers)."""
+    global _ephem
+    _ephem = None
+
+
+def assist_ephem():
+    global _ephem
+    if _ephem is None:
+        import assist
+        _ephem = assist.Ephem(os.environ["HH_EPH_PLANETS"], os.environ["HH_EPH_ASTEROIDS"])
+    return _ephem
+
+
+def _pvec(p):
+    return np.array([p.x, p.y, p.z]), np.array([p.vx, p.vy, p.vz])
+
+
+def earth_sun_state(jd):
+    """((Earth r, v), (Sun r, v)): barycentric ICRF, au and au/day, from the ACTIVE backend's ephemeris."""
+    if backend() == "assist":
+        eph = assist_ephem(); t = jd - eph.jd_ref
+        return _pvec(eph.get_particle("Earth", t)), _pvec(eph.get_particle("Sun", t))
+    return body_state("Earth", jd), body_state("Sun", jd)
+
+
+def _assist_sim(ep, states, betas):
+    """REBOUND simulation + ASSIST extras holding test particles (heliocentric equatorial states at ep)."""
+    import assist
+    eph = assist_ephem()
+    sim = rebound.Simulation()
+    sim.t = ep - eph.jd_ref
+    sr, sv = _pvec(eph.get_particle("Sun", sim.t))
+    for r, v in states:
+        sim.add(x=r[0] + sr[0], y=r[1] + sr[1], z=r[2] + sr[2], vx=v[0] + sv[0], vy=v[1] + sv[1], vz=v[2] + sv[2])
+    ex = assist.Extras(sim, eph)
+    forces = list(_ASSIST_FORCES)
+    if betas is not None:
+        # sunlight pressure: radial acceleration beta*GM_sun/r^2. ASSIST's non-grav model is
+        # a = (A1 rhat + A2 that + A3 nhat) * g(r), g(r) = alpha (r/r0)^-nm (1+(r/r0)^nn)^-nk; with alpha=1,
+        # nk=0, nm=2, nn=0, r0=1 au, g = 1/r^2, so A1 = beta*GM_sun/(1 au)^2 (au = 1 here), A2 = A3 = 0.
+        forces.append("NON_GRAVITATIONAL")
+        ex.forces = forces
+        ex.alpha, ex.nk, ex.nm, ex.nn, ex.r0 = 1.0, 0.0, 2.0, 0.0, 1.0
+        ex.particle_params = np.array([[b * SUN_GM_AU, 0.0, 0.0] for b in betas], dtype=np.float64).ravel()
+    else:
+        ex.forces = forces
+    return sim, ex, eph
+
+
+def _integrate_assist(ep, states, grid, betas=None):
+    """ASSIST version of _integrate: same arguments and return values (T, D, V = geocentric distance, speed)."""
+    if betas is not None and len(betas) != len(states):
+        raise ValueError("betas must have one entry per state")
+    sim, ex, eph = _assist_sim(ep, states, betas)
+    sim.dt = -0.1 if grid[0] < ep else 0.1
+    T, D, V = [], [], []
+    for tj in grid:
+        ex.integrate_or_interpolate(tj - eph.jd_ref)
+        er, ev = _pvec(eph.get_particle("Earth", tj - eph.jd_ref))
+        P = np.array([[p.x, p.y, p.z] for p in sim.particles]) - er
+        Vv = np.array([[p.vx, p.vy, p.vz] for p in sim.particles]) - ev
+        T.append(tj)
+        D.append(np.linalg.norm(P, axis=1))
+        V.append(np.linalg.norm(Vv, axis=1))
+    return np.array(T), np.array(D), np.array(V)
+
+
+def final_states(ep, states, t_end, betas=None):
+    """ASSIST only: integrate heliocentric equatorial states from ep to t_end (either direction) and return them
+    as heliocentric equatorial (r, v) at t_end, relative to the ephemeris Sun at t_end."""
+    if backend() != "assist":
+        raise RuntimeError("final_states needs HH_BACKEND=assist")
+    sim, ex, eph = _assist_sim(ep, states, betas)
+    sim.dt = -0.1 if t_end < ep else 0.1
+    t = t_end - eph.jd_ref
+    ex.integrate_or_interpolate(t)
+    sr, sv = _pvec(eph.get_particle("Sun", t))
+    return [(_pvec(p)[0] - sr, _pvec(p)[1] - sv) for p in sim.particles]

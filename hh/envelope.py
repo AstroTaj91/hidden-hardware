@@ -1,0 +1,551 @@
+"""Envelope test (PROTOCOL A2): how far back can each arc length reach?
+
+Usage: python -m hh.envelope [--n-objects 60] [--clones 100] [--seed 20261205] [--out results/envelope]
+                             [--workers 2]
+
+Pipeline (A2, rules unchanged):
+ 1. draw departures from GCAT (1960-2023, equal numbers per era 1960-79 / 1980-99 / 2000-09 / 2010-23);
+ 2. synthetic truth: Earth's barycentric state + 0.0001 au offset (A3; A2 had 0.0005) and v_inf ~ U(1,4) km/s along one random
+    isotropic direction, beta = 7.69e-6 (sunlight pressure on);
+ 3. integrate forward to 2026-12-01; discovery epoch = last Earth pass < 0.05 au at least 365 d after departure;
+ 4. truth state at discovery -> heliocentric ecliptic elements (e, q, tp, node, peri, i);
+ 5. for each arc class: estimate = truth + one draw from a borrowed SBDB covariance, clones = estimate + draws;
+ 6. integrate estimate and clones back (gravity only, and again with the true sunlight pressure);
+ 7. recovered = at least 5 % of clones within 75,000 km of Earth during [departure, departure + 1 d];
+ 8. cells = arc class x years back x mode, coloured green / amber / red.
+
+A3 amendments implemented: v_inf is the hyperbolic excess speed; offset 0.0001 au; truth and recovery run on the
+same backend (HH_BACKEND=assist: ASSIST with DE440 + sb441-n16, see hh/integrate.py; default nbody); control gate:
+the run is valid only if the zero-error control is recovered for >= 95 % of surviving objects in each gated mode
+(--gate-modes), otherwise cells.json says FAILED and every cell of a failing mode is "uncoloured".
+
+Implementation notes (choices the spec leaves open; all are written into the output files):
+ * Time scale: GCAT dates are UTC, treated as TDB (the 69 s difference is ignored, as in T1/T2).
+ * The discovery epoch is the refined minimum on a 0.01 d grid anchored at the departure JD, so that the
+   back-integration (which samples at 0.01 d steps from the epoch) lands exactly on the departure instant.
+ * The truth state at the discovery epoch is re-expressed so that its position and velocity RELATIVE TO EARTH
+   are kept, but with Earth and Sun taken from the DE421 ephemeris (integrate.run_back re-initialises all planets
+   from DE421 at the epoch, whereas the forward truth run drifts from DE421 by up to ~1,000 km per 20 yr).
+ * Draws that give e < 0, e >= 1 or q <= 0 are rejected and re-drawn (counted in objects.csv).
+ * A control particle (exact truth elements, no error) rides along in every back-integration; its minimum
+   distance on launch day is written to objects.csv as `control_min_dist_km`. It shows the ceiling set by the
+   integrator itself, with no orbit error at all.
+"""
+import argparse, csv, json, math, os, time
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import rebound
+
+from hh import integrate as I
+from hh.t1_screen import load_departures, JD_UNIX
+
+ROOT = Path(__file__).resolve().parents[1]
+NEO_LIST = ROOT / "data/raw/sbdb_neo_2026-12-05.json"
+
+BETA = 7.69e-6                      # A/m = 0.01 m2/kg
+END_JD = 2461375.5                  # 2026-12-01 00:00 (UTC ~ TDB)
+OFFSET_AU = 0.0001                 # A3: 14,960 km (A2 had 0.0005 au)
+PASS_AU = 0.05
+MIN_AFTER_DAYS = 365.0
+THRESH_KM = 75000.0
+RECOVER_FRAC = 0.05
+FINE = 0.01                          # days
+TOL = 1e-5                           # days, tolerance on window edges (float accumulation of sample times)
+LABELS = ("e", "q", "tp", "node", "peri", "i")
+COV_NAMES = ("e", "q", "tp", "om", "w", "i")      # the same six, as named in orbit.covariance.elements
+CLASSES = {"days": (3, 10), "month": (20, 45), "year": (300, 800), "multi-year": (2000, 1e9)}
+BINS = [(0, 5), (5, 15), (15, 30), (30, 67)]
+MODES = ("gravity_only", "with_srp")
+
+
+# ------------------------------------------------------------------ time helpers
+
+def jd_from_utc(y, mo, d):
+    return datetime(y, mo, d, tzinfo=timezone.utc).timestamp() / 86400.0 + JD_UNIX
+
+
+def utc_iso(jd):
+    return datetime.fromtimestamp((jd - JD_UNIX) * 86400.0, tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+
+
+ERAS = [("1960-79", jd_from_utc(1960, 1, 1), jd_from_utc(1980, 1, 1)),
+        ("1980-99", jd_from_utc(1980, 1, 1), jd_from_utc(2000, 1, 1)),
+        ("2000-09", jd_from_utc(2000, 1, 1), jd_from_utc(2010, 1, 1)),
+        ("2010-23", jd_from_utc(2010, 1, 1), jd_from_utc(2024, 1, 1))]
+
+
+# ------------------------------------------------------------------ orbital elements
+
+def eq_to_ecl(v):
+    """Inverse of integrate.ecl_to_eq (rotation about x by the J2000 obliquity)."""
+    c, s = math.cos(I.EPS), math.sin(I.EPS)
+    return np.array([v[0], c * v[1] + s * v[2], -s * v[1] + c * v[2]])
+
+
+def cart_to_kep(r, v, epoch):
+    """Heliocentric ecliptic position/velocity (au, au/day) -> dict(e, q, tp, node, peri, i, a, M).
+
+    Angles in degrees, tp in JD (the perihelion passage nearest the epoch, M in (-180, 180]); two-body with the
+    Gaussian constant, the exact inverse of integrate.kep_to_cart. Elliptic orbits only (raises ValueError).
+    For i = 0 the node is set to 0 and for e = 0 the perihelion argument is set to 0 (undefined cases)."""
+    r = np.asarray(r, float); v = np.asarray(v, float)
+    mu = I.GM
+    rn = np.linalg.norm(r)
+    h = np.cross(r, v); hn = np.linalg.norm(h)
+    evec = np.cross(v, h) / mu - r / rn
+    e = np.linalg.norm(evec)
+    en = mu / rn - np.dot(v, v) / 2.0 * 1.0       # -(specific energy) = mu/(2a)
+    if en <= 0:
+        raise ValueError("not an elliptic orbit")
+    a = mu / (2.0 * en)
+    if e >= 1.0:
+        raise ValueError("e >= 1")
+    i = math.acos(max(-1.0, min(1.0, h[2] / hn)))
+    nvec = np.array([-h[1], h[0], 0.0]); nn = np.linalg.norm(nvec)
+    if nn < 1e-14 * hn:
+        node = 0.0; xhat = np.array([1.0, 0.0, 0.0])
+    else:
+        node = math.atan2(h[0], -h[1]) % (2 * math.pi); xhat = nvec / nn
+    yhat = np.cross(h / hn, xhat)
+    if e < 1e-12:
+        peri = 0.0; ex, ey = np.dot(r, xhat) / rn, np.dot(r, yhat) / rn     # use r as the reference direction
+        nu = math.atan2(ey, ex)
+    else:
+        peri = math.atan2(np.dot(evec, yhat), np.dot(evec, xhat)) % (2 * math.pi)
+        # true anomaly: angle from evec to r in the orbit plane
+        ehat = evec / e; phat = np.cross(h / hn, ehat)
+        nu = math.atan2(np.dot(r, phat), np.dot(r, ehat))
+    E = 2.0 * math.atan2(math.sqrt(1 - e) * math.sin(nu / 2), math.sqrt(1 + e) * math.cos(nu / 2))
+    M = E - e * math.sin(E)
+    M = (M + math.pi) % (2 * math.pi) - math.pi if abs(M) > math.pi else M
+    n = math.sqrt(mu / a ** 3)
+    return {"a": a, "e": e, "q": a * (1 - e), "tp": epoch - M / n, "node": math.degrees(node),
+            "peri": math.degrees(peri), "i": math.degrees(i), "M": math.degrees(M)}
+
+
+def elements_to_state(el, epoch):
+    """dict(e, q, tp, node, peri, i) -> heliocentric EQUATORIAL (r, v) at epoch, via integrate.kep_to_cart."""
+    a = el["q"] / (1 - el["e"])
+    M = math.sqrt(I.GM / a ** 3) * (epoch - el["tp"])
+    M = (M + math.pi) % (2 * math.pi) - math.pi
+    r, v = I.kep_to_cart(a, el["e"], math.radians(el["i"]), math.radians(el["node"]), math.radians(el["peri"]), M)
+    return I.ecl_to_eq(r), I.ecl_to_eq(v)
+
+
+# ------------------------------------------------------------------ synthetic truth
+
+def draw_departures(deps, n_objects, seed):
+    """n_objects departures, equal numbers per era (remainder to the earliest eras); seeded."""
+    rng = np.random.default_rng(seed)
+    per = [n_objects // 4 + (1 if k < n_objects % 4 else 0) for k in range(4)]
+    out = []
+    for (name, lo, hi), k in zip(ERAS, per):
+        pool = [(g, d) for g, d in enumerate(deps) if lo <= d["jd"] < hi]
+        pick = rng.choice(len(pool), size=min(k, len(pool)), replace=False)
+        out += [dict(pool[j][1], gidx=pool[j][0], era=name) for j in sorted(pick)]
+    return out
+
+
+MU_EARTH = next(b[1] for b in I.BODIES if b[0] == "Earth")      # km^3/s^2
+
+
+def truth_start(dep_jd, rng, speed_mode="excess"):
+    """Heliocentric EQUATORIAL (r, v) of the synthetic object at departure, plus bookkeeping.
+    Earth barycentric state + OFFSET_AU along one isotropic random unit vector u; velocity along the same u.
+    v_inf ~ U(1,4) km/s is the hyperbolic EXCESS speed (A2): the speed relative to Earth at the offset is
+    sqrt(v_inf^2 + 2 mu_E / r0) (speed_mode='excess', default, A3 item 1; always escaping). With
+    speed_mode='relative' the speed at the offset is v_inf itself (mostly Earth-bound; kept only for comparison)."""
+    u = rng.normal(size=3); u /= np.linalg.norm(u)
+    vinf = rng.uniform(1.0, 4.0)
+    r0 = OFFSET_AU * I.AU_KM
+    vrel = math.sqrt(vinf ** 2 + 2.0 * MU_EARTH / r0) if speed_mode == "excess" else vinf
+    (er, ev), (sr, sv) = I.earth_sun_state(dep_jd)      # from the active backend's ephemeris
+    r = er + OFFSET_AU * u - sr
+    v = ev + vrel * 86400.0 / I.AU_KM * u - sv
+    return {"state": (r, v), "vinf_kms": vinf, "vrel_kms": vrel, "u": u}
+
+
+@contextmanager
+def _capture_sims():
+    """Hand back the REBOUND simulation(s) that integrate._integrate builds, so the final particle states can
+    be read (_integrate itself returns only distances). integrate.py is not modified."""
+    made = []
+
+    def factory(*a, **k):
+        s = rebound.Simulation(*a, **k); made.append(s); return s
+
+    old = I.rebound
+    I.rebound = SimpleNamespace(Simulation=factory)
+    try:
+        yield made
+    finally:
+        I.rebound = old
+
+
+_NAMES = [b[0] for b in I.BODIES]
+
+
+def forward_state(dep_jd, state, beta, ep):
+    """Integrate one test particle forward from dep_jd to ep (via integrate._integrate) and return its
+    heliocentric equatorial state at ep. ASSIST backend: straight from the ephemeris-driven integration (truth
+    and recovery share one ephemeris, nothing to re-express). N-body backend: re-expressed against DE421
+    Earth/Sun (see module docstring)."""
+    if I.backend() == "assist":
+        return I.final_states(dep_jd, [state], ep, [beta] if beta is not None else None)[0]
+    with _capture_sims() as made:
+        I._integrate(dep_jd, [state], [ep], [beta] if beta is not None else None)
+        sim = made[-1]
+        nb = len(_NAMES)
+        P = sim.particles
+        rp = np.array([P[nb].x, P[nb].y, P[nb].z]); vp = np.array([P[nb].vx, P[nb].vy, P[nb].vz])
+        ie = _NAMES.index("Earth")
+        re_ = np.array([P[ie].x, P[ie].y, P[ie].z]); ve = np.array([P[ie].vx, P[ie].vy, P[ie].vz])
+    er, ev = I.body_state("Earth", ep)
+    sr, sv = I.body_state("Sun", ep)
+    return (er + (rp - re_) - sr, ev + (vp - ve) - sv)
+
+
+def find_discovery(dep_jd, state, beta=BETA, end_jd=END_JD):
+    """Last Earth pass < PASS_AU at least MIN_AFTER_DAYS after dep_jd. Returns (ep_jd, min_dist_au) or None.
+
+    Pass 1: 2-day samples (integrate._integrate); a sample is a candidate local minimum if it is <= both
+    neighbours and could hide a true minimum under PASS_AU (its distance minus one day of geocentric travel).
+    Pass 2: ONE more integration on a 0.01 d grid (anchored at dep_jd) over +-2 d around every candidate; the
+    latest candidate whose refined minimum is interior, < PASS_AU and >= MIN_AFTER_DAYS after departure wins."""
+    grid = list(np.arange(dep_jd + 2.0, end_jd, 2.0))
+    T, D, V = I._integrate(dep_jd, [state], grid, [beta])
+    d, v = D[:, 0], V[:, 0]
+    k = np.arange(1, len(T) - 1)
+    reach = np.maximum.reduce([v[k - 1], v[k], v[k + 1]])          # au/day: how far it can move in 1 day
+    cand = k[(d[k] <= d[k - 1]) & (d[k] <= d[k + 1]) & (d[k] - reach < PASS_AU)
+             & (T[k] >= dep_jd + MIN_AFTER_DAYS - 3)]
+    if len(cand) == 0:
+        return None
+    segs = []
+    for kk in cand:
+        jlo = int(math.ceil((T[kk] - 2.0 - dep_jd) / FINE)); jhi = int(math.floor((min(T[kk] + 2.0, end_jd) - dep_jd) / FINE))
+        segs.append((jlo, jhi))
+    js = sorted(set(j for lo, hi in segs for j in range(lo, hi + 1)))
+    Tf, Df, _ = I._integrate(dep_jd, [state], [dep_jd + FINE * j for j in js], [beta])
+    jarr = np.array(js); df = Df[:, 0]
+    for lo, hi in segs[::-1]:                                     # latest first
+        sel = np.where((jarr >= lo) & (jarr <= hi))[0]
+        m = sel[int(np.argmin(df[sel]))]
+        if m in (sel[0], sel[-1]):                                # not an interior minimum
+            continue
+        if df[m] < PASS_AU and Tf[m] - dep_jd >= MIN_AFTER_DAYS and Tf[m] <= end_jd:
+            return float(dep_jd + FINE * jarr[m]), float(df[m])
+    return None
+
+
+# ------------------------------------------------------------------ borrowed covariances
+
+def _covariance_record(des):
+    d = I.sbdb(des)
+    c = (d.get("orbit") or {}).get("covariance")
+    if not c or not all(l in c.get("labels", []) for l in LABELS):
+        return None
+    el = {x["name"]: float(x["value"]) for x in c["elements"]}
+    if not all(k in el for k in COV_NAMES):
+        return None
+    lab = c["labels"]; idx = [lab.index(k) for k in LABELS]
+    C = np.array(c["data"], dtype=float)[np.ix_(idx, idx)]
+    if not np.all(np.isfinite(C)) or np.any(np.diag(C) <= 0):
+        return None
+    return {"des": des, "name": d.get("object", {}).get("fullname", des).strip(), "C": C.tolist(),
+            "cov_epoch": float(c["epoch"]), "data_arc": int(d["orbit"]["data_arc"]),
+            "sigma": dict(zip(LABELS, np.sqrt(np.diag(C)).tolist()))}
+
+
+def pick_borrowed(seed, per_class=5):
+    """Seeded choice of per_class real Earth-like NEAs per arc class (a 0.85-1.15, e<0.2, i<12) whose SBDB
+    covariance has the six labels. Fetches (and caches) the covariance with integrate.sbdb."""
+    d = json.loads(NEO_LIST.read_text())
+    F = d["fields"]
+    cand = {k: [] for k in CLASSES}
+    for row in d["data"]:
+        r = dict(zip(F, row))
+        try:
+            a, e, inc, arc = float(r["a"]), float(r["e"]), float(r["i"]), float(r["data_arc"])
+        except (TypeError, ValueError):
+            continue
+        if not (0.85 <= a <= 1.15 and e < 0.2 and inc < 12):
+            continue
+        for k, (lo, hi) in CLASSES.items():
+            if lo <= arc <= hi:
+                cand[k].append(r["pdes"])
+    out = {}
+    for ci, k in enumerate(CLASSES):
+        rng = np.random.default_rng([seed, 2, ci])
+        order = [cand[k][j] for j in rng.permutation(len(cand[k]))]
+        got = []
+        for des in order:
+            if len(got) == per_class:
+                break
+            try:
+                rec = _covariance_record(des)
+            except Exception as ex:                    # network / parse failure: skip this candidate
+                print(f"  skip {des}: {ex}")
+                continue
+            if rec is not None and CLASSES[k][0] <= rec["data_arc"] <= CLASSES[k][1]:
+                got.append(rec)
+        out[k] = {"n_candidates": len(cand[k]), "borrowed": got}
+        print(f"class {k}: {len(cand[k])} candidates, borrowed {[g['des'] for g in got]}")
+    return out
+
+
+# ------------------------------------------------------------------ orbit-error draws
+
+def _factor(C):
+    w, V = np.linalg.eigh(np.asarray(C, float))
+    return V * np.sqrt(np.clip(w, 0.0, None))
+
+
+def _valid(el):
+    return 0.0 <= el["e"] < 1.0 and el["q"] > 0.0
+
+
+def draw_elements(center, C, n, rng):
+    """n valid element sets = center + N(0, C) (rejecting e<0, e>=1, q<=0). Returns (list of dicts, n_rejected)."""
+    L = _factor(C)
+    out, rej, tries = [], 0, 0
+    while len(out) < n:
+        tries += 1
+        if tries > 200:
+            raise RuntimeError("cannot draw valid elements from this covariance")
+        z = rng.normal(size=(max(2 * (n - len(out)), 8), 6)) @ L.T
+        for dz in z:
+            el = {k: center[k] + dz[j] for j, k in enumerate(LABELS)}
+            if _valid(el):
+                out.append(el)
+                if len(out) == n:
+                    break
+            else:
+                rej += 1
+    return out, rej
+
+
+# ------------------------------------------------------------------ one object
+
+def window_min_km(T, D, dep_jd):
+    m = (T >= dep_jd - TOL) & (T <= dep_jd + 1.0 + TOL)
+    dm = np.where(np.isfinite(D[m]), D[m], np.inf).min(axis=0)
+    return dm * I.AU_KM
+
+
+def back_integrate(ep, states, dep_jd, srp):
+    betas = [BETA] * len(states) if srp else None
+    T, D, _ = I.run_back(ep, states, dep_jd - 2.0, sample_dt=FINE, windows=[(dep_jd - 2.0, dep_jd + 12.0)],
+                         betas=betas)
+    return T, D
+
+
+def process_object(args):
+    dep, covs, n_clones, seed, obj_index, disc, speed_mode = args
+    t0 = time.time()
+    dep_jd = dep["jd"]
+    rng = np.random.default_rng([seed, 1, dep["gidx"]])
+    ts = truth_start(dep_jd, rng, speed_mode)         # same seed as in main(): identical truth start
+    res = {"dep": dep, "vinf_kms": ts["vinf_kms"], "rows": [], "status": "ok"}
+    ep, dpass = disc
+    res.update(ep=ep, pass_au=dpass)
+    rh, vh = forward_state(dep_jd, ts["state"], BETA, ep)
+    try:
+        truth = cart_to_kep(eq_to_ecl(rh), eq_to_ecl(vh), ep)
+    except ValueError:
+        res["status"] = "unbound"
+        res["seconds"] = time.time() - t0
+        return res
+    res["truth_elements"] = {k: truth[k] for k in ("a",) + LABELS}
+    states = [elements_to_state(truth, ep)]          # control: exact truth
+    layout, rejected = {}, {}
+    for ci, cls in enumerate(CLASSES):
+        cov = covs[cls][obj_index % len(covs[cls])]
+        crng = np.random.default_rng([seed, 3, dep["gidx"], ci])
+        est, rj = draw_elements(truth, cov["C"], 1, crng)
+        est = est[0]
+        clones, rj2 = draw_elements(est, cov["C"], n_clones, crng)
+        layout[cls] = len(states)
+        rejected[cls] = rj + rj2
+        states += [elements_to_state(x, ep) for x in [est] + clones]
+    out = {}
+    for mode in MODES:
+        T, D = back_integrate(ep, states, dep_jd, mode == "with_srp")
+        out[mode] = window_min_km(T, D, dep_jd)
+    for ci, cls in enumerate(CLASSES):
+        cov = covs[cls][obj_index % len(covs[cls])]
+        s = layout[cls]
+        for mode in MODES:
+            dm = out[mode]
+            cl = dm[s + 1: s + 1 + n_clones]
+            frac = float(np.mean(cl < THRESH_KM))
+            res["rows"].append({
+                "jcat": dep["jcat"], "name": dep["name"], "era": dep["era"], "dep_jd": dep_jd,
+                "dep_date": utc_iso(dep_jd), "disc_jd": ep, "disc_date": utc_iso(ep),
+                "years_back": (ep - dep_jd) / 365.25, "class": cls, "cov_des": cov["des"], "mode": mode,
+                "frac_depart": frac, "recovered": frac >= RECOVER_FRAC,
+                "min_dist_launch_day_km": float(dm[s]),
+                "clone_median_min_dist_km": float(np.median(cl)),
+                "control_min_dist_km": float(dm[0]), "n_clones": n_clones, "n_rejected_draws": rejected[cls],
+                "vinf_kms": ts["vinf_kms"], "pass_au": dpass})
+    res["seconds"] = time.time() - t0
+    return res
+
+
+# ------------------------------------------------------------------ cells
+
+def colour(n, rec):
+    """A2: green if recovery >= 80 % with n >= 8; red if recovery <= 20 %; otherwise amber. n = 0: 'empty'.
+    Integer arithmetic (no float rounding at exactly 80 % / 20 %)."""
+    if n == 0:
+        return "empty"
+    if rec * 5 >= 4 * n and n >= 8:
+        return "green"
+    if rec * 5 <= n:
+        return "red"
+    return "amber"
+
+
+def gate_verdict(rows, gate_modes=MODES):
+    """A3 item 4: the run is valid only if, in every gated mode, the zero-error control is recovered (minimum
+    distance on launch day < 75,000 km) for at least 95 % of surviving objects. Returns {mode: {...}} + validity."""
+    out = {}
+    for m in MODES:
+        ctl = {}
+        for r in rows:
+            if r["mode"] == m:
+                ctl[r["jcat"] + str(r["dep_jd"])] = r["control_min_dist_km"] < THRESH_KM
+        n, ok = len(ctl), sum(ctl.values())
+        out[m] = {"n_objects": n, "control_recovered": ok, "fraction": (ok / n if n else None),
+                  "gated": m in gate_modes, "passed": bool(n and ok * 20 >= 19 * n)}
+    valid = all(v["passed"] for v in out.values() if v["gated"]) and any(v["gated"] for v in out.values())
+    return out, valid
+
+
+def bin_of(years):
+    for k, (lo, hi) in enumerate(BINS):
+        if lo <= years < hi or (k == len(BINS) - 1 and years == hi):
+            return k
+    return None
+
+
+def make_cells(rows, passed=None):
+    """passed: {mode: bool}; a mode whose control gate failed gets colour 'uncoloured' in every cell (A3)."""
+    cells = {m: {c: {} for c in CLASSES} for m in MODES}
+    for m in MODES:
+        for c in CLASSES:
+            for k, (lo, hi) in enumerate(BINS):
+                sel = [r for r in rows if r["mode"] == m and r["class"] == c and bin_of(r["years_back"]) == k]
+                n, rec = len(sel), sum(1 for r in sel if r["recovered"])
+                cells[m][c][f"{lo}-{hi}"] = {"n": n, "recovered": rec, "rate": (rec / n if n else None),
+                                              "colour": colour(n, rec) if (passed is None or passed.get(m, True)) else "uncoloured"}
+    return cells
+
+
+# ------------------------------------------------------------------ main
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--n-objects", type=int, default=60)
+    ap.add_argument("--clones", type=int, default=100)
+    ap.add_argument("--seed", type=int, default=20261205)
+    ap.add_argument("--out", default="results/envelope")
+    ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--gate-modes", default="gravity_only,with_srp",
+                    help="modes whose zero-error control must be recovered for >=95%% of objects (A3 item 4)")
+    ap.add_argument("--speed-mode", choices=["excess", "relative"], default="excess",
+                    help="excess: v_inf is the hyperbolic excess speed (default); relative: speed at the offset")
+    x = ap.parse_args(argv)
+    out = Path(x.out) if Path(x.out).is_absolute() else ROOT / x.out
+    out.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+
+    deps = load_departures()
+    drawn = draw_departures(deps, x.n_objects, x.seed)
+    print(f"drew {len(drawn)} departures", flush=True)
+    borrowed = pick_borrowed(x.seed)
+    covs = {c: borrowed[c]["borrowed"] for c in CLASSES}
+    short = [c for c in CLASSES if len(covs[c]) == 0]
+    if short:
+        raise SystemExit(f"no usable covariance for class(es) {short}")
+
+    # discovery search first (cheap, single particle) so that survivors can be indexed 0..n-1 for the rotation
+    results = []
+    # the rotation index is the position among surviving objects; survival is only known after the forward pass,
+    # so do the forward passes in the parent (cheap) and the back-integrations in the pool.
+    pre = []
+    for d in drawn:
+        rng = np.random.default_rng([x.seed, 1, d["gidx"]])
+        ts = truth_start(d["jd"], rng, x.speed_mode)
+        disc = find_discovery(d["jd"], ts["state"])
+        pre.append(disc)
+    surv = [(d, p) for d, p in zip(drawn, pre) if p is not None]
+    n_nopass = len(drawn) - len(surv)
+    print(f"forward passes done: {len(surv)} survive, {n_nopass} excluded (no Earth pass < 0.05 au >= 365 d "
+          f"after departure); {time.time() - t0:.0f}s", flush=True)
+    args = [(d, covs, x.clones, x.seed, i, p, x.speed_mode) for i, (d, p) in enumerate(surv)]
+    if x.workers > 1:
+        import multiprocessing as mp
+        with mp.get_context("fork").Pool(x.workers, initializer=I.reset_ephem) as pool:
+            for r in pool.imap(process_object, args):
+                results.append(r)
+                print(f"  {r['dep']['jcat']} {r['dep']['name'][:30]}: {r['status']} {r['seconds']:.0f}s "
+                      f"(years back {(r.get('ep', 0) - r['dep']['jd']) / 365.25:.1f})", flush=True)
+    else:
+        for a in args:
+            r = process_object(a)
+            results.append(r)
+            print(f"  {r['dep']['jcat']} {r['dep']['name'][:30]}: {r['status']} {r['seconds']:.0f}s", flush=True)
+
+    unbound = [r for r in results if r["status"] == "unbound"]
+    rows = [row for r in results if r["status"] == "ok" for row in r["rows"]]
+    if rows:
+        with open(out / "objects.csv", "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+            w.writeheader(); w.writerows(rows)
+    with open(out / "departures.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["jcat", "name", "era", "dep_date", "dep_jd", "status", "disc_date", "years_back", "pass_au",
+                    "vinf_kms", "seconds"])
+        done = {r["dep"]["jcat"] + str(r["dep"]["jd"]): r for r in results}
+        for d, p in zip(drawn, pre):
+            r = done.get(d["jcat"] + str(d["jd"]))
+            st = "no_pass" if p is None else (r["status"] if r else "?")
+            w.writerow([d["jcat"], d["name"], d["era"], utc_iso(d["jd"]), d["jd"], st,
+                        utc_iso(p[0]) if p else "", (p[0] - d["jd"]) / 365.25 if p else "", p[1] if p else "",
+                        r["vinf_kms"] if r else "", round(r["seconds"], 1) if r else ""])
+    gate_modes = [g for g in x.gate_modes.split(",") if g]
+    gate, valid = gate_verdict(rows, gate_modes) if rows else ({}, False)
+    summary = {
+        "params": {"speed_mode": x.speed_mode, "n_objects": x.n_objects, "clones": x.clones, "seed": x.seed, "beta": BETA, "end_jd": END_JD,
+                   "threshold_km": THRESH_KM, "recover_frac": RECOVER_FRAC, "bins": BINS},
+        "n_drawn": len(drawn), "n_surviving": len(rows) // (len(CLASSES) * len(MODES)),
+        "excluded": {"no_earth_pass": n_nopass, "unbound_or_invalid_orbit_at_discovery": len(unbound),
+                     "total": n_nopass + len(unbound)},
+        "borrowed_objects": {c: [{"des": b["des"], "name": b["name"], "data_arc_days": b["data_arc"],
+                                   "cov_epoch": b["cov_epoch"], "sigma": b["sigma"]} for b in borrowed[c]["borrowed"]]
+                             for c in CLASSES},
+        "n_candidates_per_class": {c: borrowed[c]["n_candidates"] for c in CLASSES},
+        "backend": I.backend(),
+        "run_valid": valid,
+        "run_status": "valid" if valid else "FAILED: control gate not met, no cells coloured",
+        "control_gate": gate,
+        "cells": make_cells(rows, {m: gate[m]["passed"] or not gate[m]["gated"] for m in MODES}) if rows else {},
+        "runtime_seconds": time.time() - t0,
+    }
+    (out / "cells.json").write_text(json.dumps(summary, indent=1))
+    print(json.dumps({k: summary[k] for k in ("backend", "n_drawn", "n_surviving", "excluded", "run_status",
+                                              "control_gate", "runtime_seconds")}, indent=1))
+    for m in MODES:
+        print(m)
+        for c in CLASSES:
+            print(f"  {c:11s}", "  ".join(f"{b}: {v['recovered']}/{v['n']} {v['colour']}"
+                                        for b, v in summary["cells"][m][c].items()))
+
+
+if __name__ == "__main__":
+    main()

@@ -95,3 +95,14 @@ Written after the builder's smoke run (4 objects, 10 clones; every cell had n <=
 5. **Consequence for earlier results.** The T2 kills of 2012 EP10 (1977), 2016 FZ13 and 2021 WR4, and the
    2018 AV2 trace, were run on the N-body model. They are re-run on ASSIST before anything is published.
    Until then they are provisional.
+
+## A4. Control gate scope (5 Dec 2026, before any ASSIST run)
+The truth orbits carry sunlight pressure. A gravity-only trace of an exact truth orbit therefore cannot come
+back to Earth for old departures (builder: about 9e6 km off at 20 years). That is a physical result, not a
+pipeline failure. So:
+1. The 95% control gate of A3 applies to the with-sunlight-pressure mode only. It tests that the integrator
+   and pipeline are consistent.
+2. The gravity-only mode is still run and reported, with its control recovery rate, as a measured finding:
+   how far back a gravity-only sweep can trace a stage with A/m = 0.01 m2/kg. Its cells are coloured by the A2
+   rules but marked "model-mismatch mode". No sweep claim may rest on a gravity-only cell older than the age
+   where its control recovery drops below 95%.
