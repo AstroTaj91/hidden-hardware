@@ -1,0 +1,6 @@
+drew 4 departures
+class days: 508 candidates, borrowed ['2021 BP1', '2020 TH3', '2017 DS37', '2020 BL11', '2026 VP8']
+class month: 312 candidates, borrowed ['2016 RZ', '2023 PC', '2015 PS228', '2017 HK1', '2019 UO1']
+class year: 90 candidates, borrowed ['2020 AD1', '2026 GM1', '2018 DX1', '2019 RY', '2019 QW2']
+class multi-year: 158 candidates, borrowed ['2020 SH6', '2016 CH30', '2015 DJ215', '341843', '490581']
+forward passes done: 2 survive, 2 excluded (no Earth pass < 0.05 au >= 365 d after departure); 807s
