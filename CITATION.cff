@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Hidden Hardware: an open, pre-registered pipeline for testing whether catalogued near-Earth objects are lost rocket hardware"
+type: software
+authors:
+  - family-names: Sarin
+    given-names: Taj
+    affiliation: "Tempus Innovation Corp."
+    email: consult@tempusinnovation.com
+repository-code: "https://github.com/AstroTaj91/hidden-hardware"
+license: MIT
+keywords:
+  - near-Earth objects
+  - artificial objects
+  - rocket bodies
+  - orbit determination
+  - backward integration
+  - solar radiation pressure
+  - pre-registration
+  - REBOUND
+  - ASSIST
+abstract: >-
+  Sweeps the near-Earth asteroid catalogue against the historical record of escape launches (GCAT heliocentric
+  register, J. McDowell) and tests candidate matches with a backward-integration departure test (ASSIST/DE440,
+  covariance clones, solar radiation pressure). Includes a pre-registered injection-recovery "envelope" test of
+  how well a launch can be recovered as a function of observed arc length and years since launch. Developed with
+  AI assistance (Claude, Anthropic); every number is traceable to code and data in this repository.
+references:
+  - type: software
+    title: "REBOUND"
+    authors: [{family-names: Rein, given-names: Hanno}, {family-names: Liu, given-names: Shang-Fei}]
+  - type: software
+    title: "ASSIST"
+    authors: [{family-names: Holman, given-names: Matthew J.}, {family-names: Akmal, given-names: Arya}, {family-names: Farnocchia, given-names: Davide}, {family-names: Rein, given-names: Hanno}, {family-names: Payne, given-names: Matthew J.}, {family-names: Weryk, given-names: Robert}, {family-names: Tamayo, given-names: Daniel}, {family-names: Hernandez, given-names: David M.}]
+  - type: dataset
+    title: "GCAT: General Catalog of Artificial Space Objects"
+    authors: [{family-names: McDowell, given-names: Jonathan C.}]
