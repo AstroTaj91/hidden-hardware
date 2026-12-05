@@ -41,8 +41,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install
-        run: pip install rebound assist reboundx jplephem numpy scipy pytest
+      - name: "Install (versions pinned: assist 1.2.3 needs rebound < 5)"
+        run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pytest
       - name: Ephemeris cache
         id: eph
         uses: actions/cache@v4
@@ -63,14 +63,18 @@ jobs:
         run: |
           sudo mkdir -p /home/claude/eph
           sudo cp eph/de421.bsp /home/claude/eph/de421.bsp
-      - name: pytest (N-body default + ASSIST tests)
+      - name: ASSIST must import (the run FAILS, never skips, without it)
+        run: python -c "import assist, rebound, reboundx; print('rebound', rebound.__version__, 'assist', assist.__version__)"
+      - name: pytest (N-body default + ASSIST tests; HH_REQUIRE_ASSIST=1 turns ASSIST skips into failures)
         id: tests
         continue-on-error: ${{ !inputs.require_tests }}
         run: python -m pytest tests -p no:cacheprovider -q -rs 2>&1 | tee pytest.log
         shell: bash
         env:
           PYTHONPATH: ${{ github.workspace }}
+          HH_REQUIRE_ASSIST: "1"
       - name: Envelope run (ASSIST)
+        shell: bash          # bash -eo pipefail: a crash in python fails the step even though it is piped into tee
         env:
           HH_BACKEND: assist
           PYTHONPATH: ${{ github.workspace }}
@@ -94,13 +98,19 @@ jobs:
           name: envelope-results
           path: |
             ${{ env.OUT }}
-      - name: Commit results to branch envelope-results
-        if: always()
+      - name: Commit results to branch envelope-results (full run uses envelope-results-RUNID, self-test uses envelope-selftest)
+        if: success()
+        shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch origin envelope-results:refs/remotes/origin/envelope-results || true
-          git checkout -B envelope-results
-          git add -f "${OUT:-results/envelope}"
+          if [ "${{ inputs.selftest }}" = "true" ]; then
+            BRANCH=envelope-selftest; PUSH="--force-with-lease"      # self-test branch may be overwritten
+            git fetch origin envelope-selftest:refs/remotes/origin/envelope-selftest || true
+          else
+            BRANCH="envelope-results-${{ github.run_id }}"; PUSH=""   # new branch per full run, never overwritten
+          fi
+          git checkout -B "$BRANCH"
+          git add -f "$OUT"
           git commit -m "envelope results (run ${{ github.run_id }}, backend assist)" || echo "nothing to commit"
-          git push --force-with-lease origin envelope-results
+          git push $PUSH origin "$BRANCH"

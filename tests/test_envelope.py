@@ -4,7 +4,7 @@ Run: python -m pytest tests/test_envelope.py -p no:cacheprovider   (slow ones: -
 Notes: JDs are compared with abs= tolerances (pytest.approx's default rel=1e-6 is ~2.4 d at JD 2.4e6);
 the shell runs at +07, so nothing here uses naive datetime.timestamp().
 """
-import math
+import json, math
 from datetime import datetime, timezone
 
 import numpy as np
@@ -136,8 +136,10 @@ def test_bins_and_cells():
     for k in range(10):                                 # 10 objects at 40 yr, 2 recovered
         rows.append(dict(mode="with_srp", **{"class": "year"}, years_back=40.0, recovered=k < 2))
     c = E.make_cells(rows)
-    assert c["gravity_only"]["days"]["5-15"] == {"n": 8, "recovered": 8, "rate": 1.0, "colour": "green"}
-    assert c["with_srp"]["year"]["30-67"] == {"n": 10, "recovered": 2, "rate": 0.2, "colour": "red"}
+    base = lambda x: {k: x[k] for k in ("n", "recovered", "rate", "colour")}
+    assert base(c["gravity_only"]["days"]["5-15"]) == {"n": 8, "recovered": 8, "rate": 1.0, "colour": "green"}
+    assert c["gravity_only"]["days"]["5-15"]["label"] == "model-mismatch mode"
+    assert base(c["with_srp"]["year"]["30-67"]) == {"n": 10, "recovered": 2, "rate": 0.2, "colour": "red"}
     assert c["with_srp"]["days"]["0-5"]["colour"] == "empty" and c["with_srp"]["days"]["0-5"]["rate"] is None
     assert set(c) == set(E.MODES) and set(c["with_srp"]) == set(E.CLASSES)
 
@@ -247,15 +249,15 @@ def test_pick_borrowed_is_seeded_filtered_and_complete():
 # ------------------------------------------------------------------ A3 control gate
 
 def _rows(mode, n, n_ok):
-    return [dict(mode=mode, jcat=f"J{k}", dep_jd=2450000.5 + k, control_min_dist_km=(1e4 if k < n_ok else 1e6))
+    return [dict(mode=mode, jcat=f"J{k}", dep_jd=2450000.5 + k, years_back=10.0, control_min_dist_km=(1e4 if k < n_ok else 1e6))
             for k in range(n)]
 
 
 def test_control_gate_needs_95_percent_in_each_gated_mode():
     rows = _rows("gravity_only", 20, 19) + _rows("with_srp", 20, 19)
-    g, valid = E.gate_verdict(rows)
+    g, valid = E.gate_verdict(rows, ["gravity_only", "with_srp"])
     assert valid and g["with_srp"]["passed"] and g["gravity_only"]["fraction"] == 0.95
-    g, valid = E.gate_verdict(_rows("gravity_only", 20, 19) + _rows("with_srp", 20, 18))
+    g, valid = E.gate_verdict(_rows("gravity_only", 20, 19) + _rows("with_srp", 20, 18), ["gravity_only", "with_srp"])
     assert not valid and not g["with_srp"]["passed"] and g["gravity_only"]["passed"]
     # a mode that is not gated cannot fail the run, but at least one mode must be gated
     g, valid = E.gate_verdict(_rows("gravity_only", 20, 0) + _rows("with_srp", 20, 20), gate_modes=["with_srp"])
@@ -268,3 +270,36 @@ def test_failed_gate_leaves_cells_uncoloured():
     c = E.make_cells(rows, {"gravity_only": False, "with_srp": True})
     assert c["gravity_only"]["days"]["5-15"]["colour"] == "uncoloured" and c["gravity_only"]["days"]["5-15"]["n"] == 8
     assert c["with_srp"]["days"]["5-15"]["colour"] == "green"
+
+
+# ------------------------------------------------------------------ checkpoints / resume
+
+def test_objects_csv_is_checkpointed_and_resume_skips_finished_objects(tmp_path, monkeypatch):
+    deps = [dict(jd=2440000.5 + 50 * k, jcat=f"J{k:03d}", name=f"o{k}", era="1960-79", gidx=k) for k in range(4)]
+    cov = {"des": "X", "name": "X", "data_arc": 5, "cov_epoch": 0.0, "sigma": {}, "C": np.eye(6).tolist()}
+    monkeypatch.setattr(E, "load_departures", lambda: deps)
+    monkeypatch.setattr(E, "draw_departures", lambda d, n, s: deps)
+    monkeypatch.setattr(E, "pick_borrowed", lambda s: {c: {"n_candidates": 1, "borrowed": [cov]} for c in E.CLASSES})
+    monkeypatch.setattr(E, "truth_start", lambda jd, rng, mode="excess": {"state": None})
+    monkeypatch.setattr(E, "find_discovery", lambda jd, st: (jd + 3.0 * 365.25, 0.01))
+    calls, crash_done = [], []
+
+    def proc(a):
+        d, disc = a[0], a[5]
+        calls.append(d["jcat"])
+        if d["jcat"] == "J002" and not crash_done:
+            crash_done.append(1); raise RuntimeError("timeout")  # simulated crash on the third object
+        rows = [{"jcat": d["jcat"], "dep_jd": d["jd"], "class": c, "mode": m, "years_back": 3.0, "recovered": True,
+                 "frac_depart": 1.0, "control_min_dist_km": 1e4, "vinf_kms": 2.0}
+                for c in E.CLASSES for m in E.MODES]
+        return {"dep": d, "status": "ok", "rows": rows, "seconds": 0.0, "vinf_kms": 2.0, "ep": disc[0]}
+    monkeypatch.setattr(E, "process_object", proc)
+    with pytest.raises(RuntimeError):
+        E.main(["--workers", "1", "--out", str(tmp_path)])
+    assert (tmp_path / "objects.csv").read_text().count("J000") == 8 and "J002" not in (tmp_path / "objects.csv").read_text()
+    calls.clear()
+    E.main(["--workers", "1", "--out", str(tmp_path), "--resume"])
+    assert calls == ["J002", "J003"]                              # J000, J001 not recomputed
+    s = json.loads((tmp_path / "cells.json").read_text())
+    assert s["n_surviving"] == 4 and s["run_valid"]
+    assert s["provenance"]["versions"]["rebound"] and s["provenance"]["git_commit"] is not None

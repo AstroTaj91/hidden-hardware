@@ -258,6 +258,16 @@ def _assist_sim(ep, states, betas):
     return sim, ex, eph
 
 
+def _check_status(sim, where):
+    """libassist's assist_integrate_or_interpolate only PRINTS 'Error: simulation exited with status ...' /
+    'cannot interpolate ...' and leaves the previous state in sim.particles; the REBOUND exit status is the only
+    machine-readable signal (C field `status`, python ctypes field `_status`; `sim.status` is a printing method).
+    REBOUND convention: <= 0 running / paused / success, > 0 an error exit."""
+    st = sim._status
+    if st > 0:
+        raise RuntimeError(f"ASSIST integration failed at {where}: REBOUND exit status {st}")
+
+
 def _integrate_assist(ep, states, grid, betas=None):
     """ASSIST version of _integrate: same arguments and return values (T, D, V = geocentric distance, speed)."""
     if betas is not None and len(betas) != len(states):
@@ -267,6 +277,7 @@ def _integrate_assist(ep, states, grid, betas=None):
     T, D, V = [], [], []
     for tj in grid:
         ex.integrate_or_interpolate(tj - eph.jd_ref)
+        _check_status(sim, f"t={tj}")
         er, ev = _pvec(eph.get_particle("Earth", tj - eph.jd_ref))
         P = np.array([[p.x, p.y, p.z] for p in sim.particles]) - er
         Vv = np.array([[p.vx, p.vy, p.vz] for p in sim.particles]) - ev
@@ -285,5 +296,6 @@ def final_states(ep, states, t_end, betas=None):
     sim.dt = -0.1 if t_end < ep else 0.1
     t = t_end - eph.jd_ref
     ex.integrate_or_interpolate(t)
+    _check_status(sim, f"t={t_end}")
     sr, sv = _pvec(eph.get_particle("Sun", t))
     return [(_pvec(p)[0] - sr, _pvec(p)[1] - sv) for p in sim.particles]

@@ -339,8 +339,9 @@ def window_min_km(T, D, dep_jd):
 
 def back_integrate(ep, states, dep_jd, srp):
     betas = [BETA] * len(states) if srp else None
-    T, D, _ = I.run_back(ep, states, dep_jd - 2.0, sample_dt=FINE, windows=[(dep_jd - 2.0, dep_jd + 12.0)],
-                         betas=betas)
+    # A2 only uses [dep, dep + 1 d]: stop AT departure. (Going past it integrates the radially-escaping start
+    # back through Earth's centre, where IAS15's step collapses.) The 0.01 d grid is anchored on dep.
+    T, D, _ = I.run_back(ep, states, dep_jd, sample_dt=FINE, windows=[(dep_jd, dep_jd + 1.0)], betas=betas)
     return T, D
 
 
@@ -410,18 +411,37 @@ def colour(n, rec):
     return "amber"
 
 
-def gate_verdict(rows, gate_modes=MODES):
-    """A3 item 4: the run is valid only if, in every gated mode, the zero-error control is recovered (minimum
-    distance on launch day < 75,000 km) for at least 95 % of surviving objects. Returns {mode: {...}} + validity."""
+def gate_verdict(rows, gate_modes=("with_srp",)):
+    """A3 item 4 / A4 item 1: the run is valid only if, in every gated mode, the zero-error control is recovered
+    (minimum distance on launch day < 75,000 km) for at least 95 % of surviving objects. Also reports, for every
+    mode, control recovery per years-back bin (A4 item 2) and the oldest bin up to which it stays >= 95 %."""
     out = {}
     for m in MODES:
-        ctl = {}
+        ctl, yrs = {}, {}
         for r in rows:
             if r["mode"] == m:
-                ctl[r["jcat"] + str(r["dep_jd"])] = r["control_min_dist_km"] < THRESH_KM
+                k = r["jcat"] + str(r["dep_jd"])
+                ctl[k] = r["control_min_dist_km"] < THRESH_KM
+                yrs[k] = r["years_back"]
         n, ok = len(ctl), sum(ctl.values())
+        by_bin, through = {}, None
+        for k, (lo, hi) in enumerate(BINS):
+            sel = [kk for kk in ctl if bin_of(yrs[kk]) == k]
+            nb, okb = len(sel), sum(ctl[kk] for kk in sel)
+            by_bin[f"{lo}-{hi}"] = {"n": nb, "control_recovered": okb, "fraction": (okb / nb if nb else None),
+                                    "at_least_95pct": bool(nb and okb * 20 >= 19 * nb)}
+        for k, (lo, hi) in enumerate(BINS):                       # contiguous from the youngest bin
+            v = by_bin[f"{lo}-{hi}"]
+            if v["n"] and not v["at_least_95pct"]:
+                break
+            if v["n"]:
+                through = f"{lo}-{hi}"
         out[m] = {"n_objects": n, "control_recovered": ok, "fraction": (ok / n if n else None),
-                  "gated": m in gate_modes, "passed": bool(n and ok * 20 >= 19 * n)}
+                  "gated": m in gate_modes, "passed": bool(n and ok * 20 >= 19 * n),
+                  "by_years_back": by_bin, "control_ok_through_bin": through,
+                  "label": ("model-mismatch mode: the truth carries sunlight pressure that this mode ignores; "
+                            "no sweep claim may rest on a cell older than the bin where control recovery "
+                            "drops below 95%") if m == "gravity_only" else "best case (sunlight pressure on)"}
     valid = all(v["passed"] for v in out.values() if v["gated"]) and any(v["gated"] for v in out.values())
     return out, valid
 
@@ -442,8 +462,61 @@ def make_cells(rows, passed=None):
                 sel = [r for r in rows if r["mode"] == m and r["class"] == c and bin_of(r["years_back"]) == k]
                 n, rec = len(sel), sum(1 for r in sel if r["recovered"])
                 cells[m][c][f"{lo}-{hi}"] = {"n": n, "recovered": rec, "rate": (rec / n if n else None),
-                                              "colour": colour(n, rec) if (passed is None or passed.get(m, True)) else "uncoloured"}
+                                              "colour": colour(n, rec) if (passed is None or passed.get(m, True)) else "uncoloured",
+                                              **({"label": "model-mismatch mode"} if m == "gravity_only" else {})}
     return cells
+
+
+# ------------------------------------------------------------------ provenance, checkpoints
+
+def _sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for ch in iter(lambda: f.read(1 << 22), b""):
+            h.update(ch)
+    return h.hexdigest()
+
+
+def provenance():
+    """Software versions, ephemeris file checksums and the git commit (written to cells.json)."""
+    import importlib.metadata as md
+    import platform, subprocess
+    ver = {}
+    for pkg in ("rebound", "reboundx", "assist", "jplephem", "numpy", "scipy"):
+        try:
+            ver[pkg] = md.version(pkg)
+        except Exception:
+            ver[pkg] = None
+    files = ([os.environ.get("HH_EPH_PLANETS", ""), os.environ.get("HH_EPH_ASTEROIDS", "")]
+             if I.backend() == "assist" else [str(I.EPH)])
+    eph = {}
+    for f in files:
+        eph[os.path.basename(f) or f] = _sha256(f) if f and os.path.isfile(f) else None
+
+    def git(*a):
+        try:
+            return subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True, timeout=30).stdout.strip()
+        except Exception:
+            return ""
+    return {"python": platform.python_version(), "versions": ver, "ephemeris_sha256": eph,
+            "git_commit": os.environ.get("GITHUB_SHA") or git("rev-parse", "HEAD"),
+            "git_dirty": bool(git("status", "--porcelain", "--", "hh", "tests")),
+            "hh_backend": I.backend()}
+
+
+_STR_COLS = {"jcat", "name", "era", "dep_date", "disc_date", "class", "cov_des", "mode"}
+
+
+def _load_rows(path):
+    rows = []
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f):
+            row = {}
+            for k, v in r.items():
+                row[k] = v if k in _STR_COLS else (v == "True" if k == "recovered" else float(v))
+            rows.append(row)
+    return rows
 
 
 # ------------------------------------------------------------------ main
@@ -455,8 +528,11 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=20261205)
     ap.add_argument("--out", default="results/envelope")
     ap.add_argument("--workers", type=int, default=2)
-    ap.add_argument("--gate-modes", default="gravity_only,with_srp",
-                    help="modes whose zero-error control must be recovered for >=95%% of objects (A3 item 4)")
+    ap.add_argument("--gate-modes", default="with_srp",
+                    help="modes whose zero-error control must be recovered for >=95%% of objects (A3 item 4, A4 "
+                         "item 1: with_srp only)")
+    ap.add_argument("--resume", action="store_true",
+                    help="keep rows already in <out>/objects.csv (one block per finished object) and skip those objects")
     ap.add_argument("--speed-mode", choices=["excess", "relative"], default="excess",
                     help="excess: v_inf is the hyperbolic excess speed (default); relative: speed at the offset")
     x = ap.parse_args(argv)
@@ -487,26 +563,46 @@ def main(argv=None):
     n_nopass = len(drawn) - len(surv)
     print(f"forward passes done: {len(surv)} survive, {n_nopass} excluded (no Earth pass < 0.05 au >= 365 d "
           f"after departure); {time.time() - t0:.0f}s", flush=True)
-    args = [(d, covs, x.clones, x.seed, i, p, x.speed_mode) for i, (d, p) in enumerate(surv)]
+    done_rows = {}
+    csv_path = out / "objects.csv"
+    if x.resume and csv_path.exists():
+        for r in _load_rows(csv_path):
+            done_rows.setdefault(r["jcat"] + str(r["dep_jd"]), []).append(r)
+        print(f"resume: {len(done_rows)} objects already finished", flush=True)
+    else:
+        csv_path.unlink(missing_ok=True)
+    for d, p in surv:
+        k = d["jcat"] + str(d["jd"])
+        if k in done_rows:
+            results.append({"dep": d, "status": "ok", "rows": done_rows[k], "seconds": 0.0,
+                            "vinf_kms": done_rows[k][0].get("vinf_kms", ""), "ep": p[0]})
+    args = [(d, covs, x.clones, x.seed, i, p, x.speed_mode) for i, (d, p) in enumerate(surv)
+            if d["jcat"] + str(d["jd"]) not in done_rows]
+
+    def checkpoint(r):
+        """Append one finished object's rows to objects.csv at once (a timeout loses nothing)."""
+        results.append(r)
+        print(f"  {r['dep']['jcat']} {r['dep']['name'][:30]}: {r['status']} {r['seconds']:.0f}s "
+              f"(years back {(r.get('ep', 0) - r['dep']['jd']) / 365.25:.1f})", flush=True)
+        if r["status"] == "ok" and r["rows"]:
+            new = not csv_path.exists()
+            with open(csv_path, "a", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=list(r["rows"][0].keys()))
+                if new:
+                    w.writeheader()
+                w.writerows(r["rows"]); f.flush(); os.fsync(f.fileno())
+
     if x.workers > 1:
         import multiprocessing as mp
         with mp.get_context("fork").Pool(x.workers, initializer=I.reset_ephem) as pool:
             for r in pool.imap(process_object, args):
-                results.append(r)
-                print(f"  {r['dep']['jcat']} {r['dep']['name'][:30]}: {r['status']} {r['seconds']:.0f}s "
-                      f"(years back {(r.get('ep', 0) - r['dep']['jd']) / 365.25:.1f})", flush=True)
+                checkpoint(r)
     else:
-        for a in args:
-            r = process_object(a)
-            results.append(r)
-            print(f"  {r['dep']['jcat']} {r['dep']['name'][:30]}: {r['status']} {r['seconds']:.0f}s", flush=True)
+        for a_ in args:
+            checkpoint(process_object(a_))
 
     unbound = [r for r in results if r["status"] == "unbound"]
     rows = [row for r in results if r["status"] == "ok" for row in r["rows"]]
-    if rows:
-        with open(out / "objects.csv", "w", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-            w.writeheader(); w.writerows(rows)
     with open(out / "departures.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["jcat", "name", "era", "dep_date", "dep_jd", "status", "disc_date", "years_back", "pass_au",
@@ -532,9 +628,10 @@ def main(argv=None):
         "n_candidates_per_class": {c: borrowed[c]["n_candidates"] for c in CLASSES},
         "backend": I.backend(),
         "run_valid": valid,
-        "run_status": "valid" if valid else "FAILED: control gate not met, no cells coloured",
+        "run_status": "valid" if valid else "FAILED: control gate not met, no cells coloured (any mode)",
         "control_gate": gate,
-        "cells": make_cells(rows, {m: gate[m]["passed"] or not gate[m]["gated"] for m in MODES}) if rows else {},
+        "cells": make_cells(rows, {m: valid for m in MODES}) if rows else {},     # failed gate: NO cell coloured
+        "provenance": provenance(),
         "runtime_seconds": time.time() - t0,
     }
     (out / "cells.json").write_text(json.dumps(summary, indent=1))

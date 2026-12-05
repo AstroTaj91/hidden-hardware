@@ -20,8 +20,16 @@ try:
 except Exception:                                   # missing package or a libassist/rebound mismatch
     HAVE_ASSIST = False
 
-pytestmark = pytest.mark.skipif(not (HAVE_ASSIST and Path(PL).is_file() and Path(AST).is_file()),
+AVAILABLE = HAVE_ASSIST and Path(PL).is_file() and Path(AST).is_file()
+REQUIRE = os.environ.get("HH_REQUIRE_ASSIST") == "1"      # set on Actions: unavailable ASSIST = failure, not skip
+pytestmark = pytest.mark.skipif(not AVAILABLE and not REQUIRE,
                                 reason="ASSIST + ephemeris files (HH_EPH_PLANETS, HH_EPH_ASTEROIDS) not available")
+
+
+def test_assist_available_when_required():
+    assert AVAILABLE or not REQUIRE, f"HH_REQUIRE_ASSIST=1 but assist importable={HAVE_ASSIST}, files={PL!r}, {AST!r}"
+    if not AVAILABLE:
+        pytest.skip("ASSIST not available (not required)")
 
 from hh import integrate as I          # noqa: E402
 from hh import envelope as E           # noqa: E402
@@ -29,6 +37,8 @@ from hh import envelope as E           # noqa: E402
 
 @pytest.fixture(autouse=True)
 def use_assist(monkeypatch):
+    if not AVAILABLE:
+        pytest.skip("ASSIST not available (not required)") if not REQUIRE else pytest.fail("ASSIST not available")
     monkeypatch.setenv("HH_BACKEND", "assist")
     I.reset_ephem()
     yield
@@ -38,7 +48,7 @@ def use_assist(monkeypatch):
 def test_assist_earth_state_matches_de440_spk():
     spk_path = os.environ.get("HH_DE440_SPK", "")
     if not Path(spk_path).is_file():
-        pytest.skip("HH_DE440_SPK not set")
+        (pytest.fail if REQUIRE else pytest.skip)("HH_DE440_SPK not set")
     from jplephem.spk import SPK
     k = SPK.open(spk_path)
     eph = I.assist_ephem()
