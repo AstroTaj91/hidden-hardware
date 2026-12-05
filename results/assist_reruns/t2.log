@@ -1,0 +1,68 @@
+[
+ {
+  "des": "2012 EP10",
+  "launch_jd": 2443392.038888889,
+  "clones": 300,
+  "cov_epoch": 2456006.5,
+  "nominal_min_dist_launch_day_km": 2320787.569553111,
+  "frac_depart": 0.0,
+  "dmin_launch_day_km_pct": [
+   1517633.6033571765,
+   1808285.1065978229,
+   2298923.051653703,
+   2475043.3304622136
+  ],
+  "nominal_ca_jd": 2443400.1000000983,
+  "nominal_ca_km": 1319379.374806852,
+  "nominal_ca_at_window_edge": false,
+  "ca_minus_launch_days_pct": [
+   6.820111237186938,
+   8.146111207548529,
+   10.346111158374699
+  ]
+ },
+ {
+  "des": "2016 FZ13",
+  "launch_jd": 2457461.896527778,
+  "clones": 300,
+  "cov_epoch": 2457482.5,
+  "nominal_min_dist_launch_day_km": 2937295.1469705096,
+  "frac_depart": 0.0,
+  "dmin_launch_day_km_pct": [
+   2932388.207324345,
+   2934267.94402323,
+   2937517.4584067804,
+   2940809.3301697574
+  ],
+  "nominal_ca_jd": 2457470.660000086,
+  "nominal_ca_km": 376522.0843912104,
+  "nominal_ca_at_window_edge": false,
+  "ca_minus_launch_days_pct": [
+   8.763472307939082,
+   8.763472307939082,
+   8.763472307939082
+  ]
+ },
+ {
+  "des": "2021 WR4",
+  "launch_jd": 2459542.764583333,
+  "clones": 300,
+  "cov_epoch": 2459548.5,
+  "nominal_min_dist_launch_day_km": 2470226.4173354525,
+  "frac_depart": 0.0,
+  "dmin_launch_day_km_pct": [
+   2467784.9544038107,
+   2468730.437165248,
+   2470318.1571959066,
+   2471826.2740502185
+  ],
+  "nominal_ca_jd": 2459550.0499999654,
+  "nominal_ca_km": 430126.459343351,
+  "nominal_ca_at_window_edge": false,
+  "ca_minus_launch_days_pct": [
+   7.28541663242504,
+   7.28541663242504,
+   7.28541663242504
+  ]
+ }
+]
