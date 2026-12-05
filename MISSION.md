@@ -335,3 +335,13 @@ The envelope builder (Sonnet) added a zero-error control: the exact truth orbit,
 - **K2 retry (A7) run 47565247146: VOID.** JPL SBDB drops withdrawn artificial objects. The script now exits non-zero.
 - **Kill Swarm:** p1-m11-envelope-feasible (p_kill 0.38) resolved survived.
 - **Write-ups (project docs):** claude/Mission_11_Envelope_Results.md, claude/Mission_11_Envelope_Novelty.md, claude/Mission_11_Paper_Outline.md.
+
+## 15. A8: realistic A/m and false alarms (6 Dec 2026)
+- **Run 47573673458 (commit 6dd904b, ASSIST/DE440, 20 shards):** valid; control 33/33; 0 timeouts. The A2 modes reproduce run 47564761592 cell for cell (0 differences).
+- **srp_fitted (A/m error 10 % for year and multi-year, 30 % month, unknown for days):**
+  - Year arcs: 15–30 yr GREEN 9/10; 30–67 yr AMBER 11/15.
+  - Multi-year arcs: 15–30 yr GREEN 10/10; 30–67 yr GREEN 13/15.
+  - Month arcs: 15–30 yr GREEN 8/10.
+- **A8(a):** not all four cells green, so the verdict is NARROWED. Multi-year arcs trace back to 67 yr under a realistic A/m fit; 1-yr arcs trace back to 30 yr; beyond 30 yr, a 1-yr arc needs A/m known better than 10 %.
+- **A8(b):** false alarms 0 of 1,190 decoy dates in every cell and every mode: SPECIFIC. Limit: random decoy dates rarely fall on any real Earth encounter, so this does not test a launch that coincides with a different real encounter.
+- **Kill Swarm:** p1-m11-envelope-realistic (p_kill 0.45) resolved KILLED (identifiability; the year 30–67 yr cell, borderline at n = 15).
