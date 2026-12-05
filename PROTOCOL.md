@@ -132,3 +132,21 @@ The method proof (K2) used early MPEC orbits with gravity only. Two of the three
 - **Scope:** this tests the integrator and the departure test on the best available orbit. It does not show what discovery-time data can do; that is the envelope (A2). A pass here does not change any A2 rule.
 
 **A7 run 1 (47565247146): VOID.** JPL's SBDB answers "specified object was not found" for 2020 SO, 2022 UQ1 and 2018 CN41: designations of confirmed artificial objects are withdrawn, and JPL keeps no small-body orbit for them. The script now marks such a run VOID and exits with an error, never FAIL. A fair retry needs another long-arc source with an A/m term, such as Bill Gray's Find_Orb fits on Project Pluto. That source and the pass mark above must be fixed before the next run.
+
+## A8. Realistic A/m and false-alarm rate (added 6 Dec 2026, before any A8 result; A2 results were already known)
+
+Why: the A2 run gave the clones the TRUE A/m (best case), and measured only sensitivity (does the cloud pass Earth on the true launch day), not specificity.
+
+1. **New mode `srp_fitted`** (the A2 modes `gravity_only` and `with_srp` are unchanged and must reproduce run 47564761592 exactly):
+   - **Year and multi-year arcs:** a fitted A/m with a 10 % relative error. This brackets Gray's 2018 AV2 fit (0.0145 ± 0.0009, 6 %). The estimate is drawn once around the truth, and the clones are drawn around the estimate.
+   - **Month arcs:** 30 % relative error.
+   - **Days arcs:** A/m is unknown, so the estimate and each clone are drawn independently from uniform [0, 0.02] m²/kg.
+   - Negative draws are clipped to 0. The zero-error control keeps the true A/m. Draws use a separate random stream ([seed, 5, object, class]), so the A2 draws are untouched.
+2. **False-alarm rate:**
+   - For every object, 10 decoy dates are drawn uniformly in [departure + 30 d, discovery epoch − 30 d] (stream [seed, 7, object]). Objects with less than 60 days between the two get no decoys.
+   - A decoy "hit" uses the same rule as recovery: at least 5 % of clones within 75,000 km of Earth during [decoy, decoy + 1 d].
+   - Each cell reports false_alarm_rate = hits / decoys, for every mode.
+3. **Decisions, fixed now:**
+   - (a) If the year and multi-year cells at 15–30 and 30–67 yr stay GREEN in `srp_fitted`, the A2 feasibility verdict holds under realistic A/m. If not, it is narrowed to "needs A/m known to better than 10 %".
+   - (b) A green cell counts as **specific** if its false-alarm rate is at most 5 %. If it is higher, the paper must say a launch-day match there is not evidence on its own.
+4. Everything else as A2–A6 (60 departures, 100 clones, seed 20261205, gate on `with_srp`, A6 budget, 20 shards).
