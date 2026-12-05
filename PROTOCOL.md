@@ -106,3 +106,9 @@ pipeline failure. So:
    how far back a gravity-only sweep can trace a stage with A/m = 0.01 m2/kg. Its cells are coloured by the A2
    rules but marked "model-mismatch mode". No sweep claim may rest on a gravity-only cell older than the age
    where its control recovery drops below 95%.
+
+## A5 implementation note (5 Dec 2026, before any envelope result)
+The first ASSIST self-test (4 objects, 10 clones) ran over an hour without finishing. The likely cause is a clone
+diving through or near Earth's centre (point mass, plus Earth's J2 in ASSIST), where IAS15 shrinks its step
+without limit. An IAS15 step floor of 1e-4 day (8.6 s, about 86 km at 10 km/s) is now set everywhere. That is
+negligible against the 75,000 km departure test. No rule of A2-A4 changes.

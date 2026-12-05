@@ -21,6 +21,19 @@ EPS = math.radians(84381.448 / 3600.0)   # J2000 obliquity
 AU_KM = 149597870.7
 R_EARTH_AU = 6378.137 / AU_KM
 
+# IAS15 step floor (days). A clone that dives through or near Earth's centre (point mass, plus J2 in ASSIST)
+# would otherwise shrink the step without limit and hang the run. 1e-4 d = 8.6 s; at 10 km/s that is 86 km
+# per step, negligible against the 75,000 km departure test (PROTOCOL A5 note).
+MIN_DT = 1e-4
+
+
+def _set_min_dt(sim):
+    """Set the IAS15 step floor on REBOUND 4.x (sim.ri_ias15) or 5.x (sim.integrator fields)."""
+    try:
+        sim.ri_ias15.min_dt = MIN_DT
+    except AttributeError:
+        sim.integrator.min_dt = MIN_DT
+
 _spk = None
 # GM in km^3/s^2 (DE421 values); bodies as (name, SPK chain from SSB)
 BODIES = [("Sun", 132712440040.944, [(0, 10)]),
@@ -171,6 +184,7 @@ def _integrate(ep, states, grid, betas=None):
         for k, b in enumerate(betas):
             sim.particles[nb + k].params["beta"] = float(b)
     sim.dt = -0.5 if grid[0] < ep else 0.5
+    _set_min_dt(sim)
     ie = 3   # Earth's index
     rx_ref = rx if betas is not None else None   # keep REBOUNDx alive during the run
     T, D, V = [], [], []
@@ -274,6 +288,7 @@ def _integrate_assist(ep, states, grid, betas=None):
         raise ValueError("betas must have one entry per state")
     sim, ex, eph = _assist_sim(ep, states, betas)
     sim.dt = -0.1 if grid[0] < ep else 0.1
+    _set_min_dt(sim)
     T, D, V = [], [], []
     for tj in grid:
         ex.integrate_or_interpolate(tj - eph.jd_ref)
@@ -294,6 +309,7 @@ def final_states(ep, states, t_end, betas=None):
         raise RuntimeError("final_states needs HH_BACKEND=assist")
     sim, ex, eph = _assist_sim(ep, states, betas)
     sim.dt = -0.1 if t_end < ep else 0.1
+    _set_min_dt(sim)
     t = t_end - eph.jd_ref
     ex.integrate_or_interpolate(t)
     _check_status(sim, f"t={t_end}")
