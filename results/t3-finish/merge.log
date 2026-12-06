@@ -1,0 +1,144 @@
+(ASSIST) Error: Failed to initialize planets ephemeris from '/home/runner/work/hidden-hardware/hidden-hardware/eph/linux_p1550p2650.440'.
+(ASSIST) ASSIST supports NAIF SPK kernels (.bsp, e.g. de440.bsp) and JPL binary ephemerides (.440/.441, e.g. linux_p1550p2650.440).
+(ASSIST) See the README section 'Planet ephemeris formats (DE440)' for download instructions.
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 291, in <module>
+    main()
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 272, in main
+    merge_parts(x.merge, x.parts_dirs, x.a8, x.out)
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 153, in merge_parts
+    jcat, dep_jd, ep, jobs, keys = build_jobs(k, a8_csv)
+                                   ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 93, in build_jobs
+    dep, ep, states, layout, fb = rebuild(jcat, dep_jd)
+                                  ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 69, in rebuild
+    ts = E.truth_start(dep["jd"], rng, "excess")
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/envelope.py", line 169, in truth_start
+    (er, ev), (sr, sv) = I.earth_sun_state(dep_jd)      # from the active backend's ephemeris
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/integrate.py", line 276, in earth_sun_state
+    eph = assist_ephem(); t = jd - eph.jd_ref
+          ^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/integrate.py", line 265, in assist_ephem
+    _ephem = assist.Ephem(os.environ["HH_EPH_PLANETS"], os.environ["HH_EPH_ASTEROIDS"])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/assist/ephem.py", line 58, in __init__
+    raise RuntimeError(assist_error_messages(ret))
+RuntimeError: The JPL planet ephemeris file has not been found.
+class days: 508 candidates, borrowed ['2021 BP1', '2020 TH3', '2017 DS37', '2020 BL11', '2026 VP8']
+class month: 312 candidates, borrowed ['2016 RZ', '2023 PC', '2015 PS228', '2017 HK1', '2019 UO1']
+class year: 90 candidates, borrowed ['2020 AD1', '2026 GM1', '2018 DX1', '2019 RY', '2019 QW2']
+class multi-year: 158 candidates, borrowed ['2020 SH6', '2016 CH30', '2015 DJ215', '341843', '490581']
+object 20: merge FAILED
+(ASSIST) Error: Failed to initialize planets ephemeris from '/home/runner/work/hidden-hardware/hidden-hardware/eph/linux_p1550p2650.440'.
+(ASSIST) ASSIST supports NAIF SPK kernels (.bsp, e.g. de440.bsp) and JPL binary ephemerides (.440/.441, e.g. linux_p1550p2650.440).
+(ASSIST) See the README section 'Planet ephemeris formats (DE440)' for download instructions.
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 291, in <module>
+    main()
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 272, in main
+    merge_parts(x.merge, x.parts_dirs, x.a8, x.out)
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 153, in merge_parts
+    jcat, dep_jd, ep, jobs, keys = build_jobs(k, a8_csv)
+                                   ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 93, in build_jobs
+    dep, ep, states, layout, fb = rebuild(jcat, dep_jd)
+                                  ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 69, in rebuild
+    ts = E.truth_start(dep["jd"], rng, "excess")
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/envelope.py", line 169, in truth_start
+    (er, ev), (sr, sv) = I.earth_sun_state(dep_jd)      # from the active backend's ephemeris
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/integrate.py", line 276, in earth_sun_state
+    eph = assist_ephem(); t = jd - eph.jd_ref
+          ^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/integrate.py", line 265, in assist_ephem
+    _ephem = assist.Ephem(os.environ["HH_EPH_PLANETS"], os.environ["HH_EPH_ASTEROIDS"])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/assist/ephem.py", line 58, in __init__
+    raise RuntimeError(assist_error_messages(ret))
+RuntimeError: The JPL planet ephemeris file has not been found.
+class days: 508 candidates, borrowed ['2021 BP1', '2020 TH3', '2017 DS37', '2020 BL11', '2026 VP8']
+class month: 312 candidates, borrowed ['2016 RZ', '2023 PC', '2015 PS228', '2017 HK1', '2019 UO1']
+class year: 90 candidates, borrowed ['2020 AD1', '2026 GM1', '2018 DX1', '2019 RY', '2019 QW2']
+class multi-year: 158 candidates, borrowed ['2020 SH6', '2016 CH30', '2015 DJ215', '341843', '490581']
+object 22: merge FAILED
+(ASSIST) Error: Failed to initialize planets ephemeris from '/home/runner/work/hidden-hardware/hidden-hardware/eph/linux_p1550p2650.440'.
+(ASSIST) ASSIST supports NAIF SPK kernels (.bsp, e.g. de440.bsp) and JPL binary ephemerides (.440/.441, e.g. linux_p1550p2650.440).
+(ASSIST) See the README section 'Planet ephemeris formats (DE440)' for download instructions.
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 291, in <module>
+    main()
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 272, in main
+    merge_parts(x.merge, x.parts_dirs, x.a8, x.out)
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 153, in merge_parts
+    jcat, dep_jd, ep, jobs, keys = build_jobs(k, a8_csv)
+                                   ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 93, in build_jobs
+    dep, ep, states, layout, fb = rebuild(jcat, dep_jd)
+                                  ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 69, in rebuild
+    ts = E.truth_start(dep["jd"], rng, "excess")
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/envelope.py", line 169, in truth_start
+    (er, ev), (sr, sv) = I.earth_sun_state(dep_jd)      # from the active backend's ephemeris
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/integrate.py", line 276, in earth_sun_state
+    eph = assist_ephem(); t = jd - eph.jd_ref
+          ^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/integrate.py", line 265, in assist_ephem
+    _ephem = assist.Ephem(os.environ["HH_EPH_PLANETS"], os.environ["HH_EPH_ASTEROIDS"])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/assist/ephem.py", line 58, in __init__
+    raise RuntimeError(assist_error_messages(ret))
+RuntimeError: The JPL planet ephemeris file has not been found.
+class days: 508 candidates, borrowed ['2021 BP1', '2020 TH3', '2017 DS37', '2020 BL11', '2026 VP8']
+class month: 312 candidates, borrowed ['2016 RZ', '2023 PC', '2015 PS228', '2017 HK1', '2019 UO1']
+class year: 90 candidates, borrowed ['2020 AD1', '2026 GM1', '2018 DX1', '2019 RY', '2019 QW2']
+class multi-year: 158 candidates, borrowed ['2020 SH6', '2016 CH30', '2015 DJ215', '341843', '490581']
+object 23: merge FAILED
+(ASSIST) Error: Failed to initialize planets ephemeris from '/home/runner/work/hidden-hardware/hidden-hardware/eph/linux_p1550p2650.440'.
+(ASSIST) ASSIST supports NAIF SPK kernels (.bsp, e.g. de440.bsp) and JPL binary ephemerides (.440/.441, e.g. linux_p1550p2650.440).
+(ASSIST) See the README section 'Planet ephemeris formats (DE440)' for download instructions.
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 291, in <module>
+    main()
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 272, in main
+    merge_parts(x.merge, x.parts_dirs, x.a8, x.out)
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 153, in merge_parts
+    jcat, dep_jd, ep, jobs, keys = build_jobs(k, a8_csv)
+                                   ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 93, in build_jobs
+    dep, ep, states, layout, fb = rebuild(jcat, dep_jd)
+                                  ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/t3_check.py", line 69, in rebuild
+    ts = E.truth_start(dep["jd"], rng, "excess")
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/envelope.py", line 169, in truth_start
+    (er, ev), (sr, sv) = I.earth_sun_state(dep_jd)      # from the active backend's ephemeris
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/integrate.py", line 276, in earth_sun_state
+    eph = assist_ephem(); t = jd - eph.jd_ref
+          ^^^^^^^^^^^^^^
+  File "/home/runner/work/hidden-hardware/hidden-hardware/hh/integrate.py", line 265, in assist_ephem
+    _ephem = assist.Ephem(os.environ["HH_EPH_PLANETS"], os.environ["HH_EPH_ASTEROIDS"])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/assist/ephem.py", line 58, in __init__
+    raise RuntimeError(assist_error_messages(ret))
+RuntimeError: The JPL planet ephemeris file has not been found.
+class days: 508 candidates, borrowed ['2021 BP1', '2020 TH3', '2017 DS37', '2020 BL11', '2026 VP8']
+class month: 312 candidates, borrowed ['2016 RZ', '2023 PC', '2015 PS228', '2017 HK1', '2019 UO1']
+class year: 90 candidates, borrowed ['2020 AD1', '2026 GM1', '2018 DX1', '2019 RY', '2019 QW2']
+class multi-year: 158 candidates, borrowed ['2020 SH6', '2016 CH30', '2015 DJ215', '341843', '490581']
+object 24: merge FAILED
