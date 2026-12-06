@@ -10,6 +10,8 @@ authors:
     orcid: "https://orcid.org/0009-0007-4277-7204"
 repository-code: "https://github.com/AstroTaj91/hidden-hardware"
 license: MIT
+version: "1.0.0"
+date-released: "2026-12-07"
 keywords:
   - near-Earth objects
   - artificial objects

@@ -6,8 +6,28 @@ launches, to find out.
 
 Author: Taj Sarin, Tempus Innovation Corp. Built with Claude (Anthropic). Code MIT; data products CC BY 4.0.
 
-**Status (5 Dec 2026): work in progress. Nothing here is a claim yet.** Pre-registered rules are in
-[PROTOCOL.md](PROTOCOL.md) and the plan and run log are in [MISSION.md](MISSION.md).
+**Status (7 Dec 2026): release v1.0.0 with preprint version 1.** No rocket stage has been identified in the
+catalogue. The release reports a pre-registered map of how far back a launch can be traced (label T2). Rules
+are in [PROTOCOL.md](PROTOCOL.md), amendments A0–A11; the plan and run log are in [MISSION.md](MISSION.md).
+
+## Paper
+Sarin, T. 2026, *How far back can a lost rocket stage be traced? A pre-registered injection-recovery map, and
+an open pipeline for testing near-Earth objects against launch records*, preprint version 1:
+[paper/Sarin2026_hidden_hardware_v1.pdf](paper/Sarin2026_hidden_hardware_v1.pdf). Figures in
+[paper/figures](paper/figures).
+
+**In short (T2, simulation):**
+- With the sunlight-pressure term fitted to 10 %, 10/10 and 13/15 synthetic stages with multi-year arcs, and
+  9/10 and 11/15 with one-year arcs, trace back to launch day 15–30 and 30–67 years later.
+- Gravity-only back-tracing fails for long arcs.
+- 0 false matches on 1,190 random dates.
+- The JPL close-approach table shows no excess of launch-date matches (p = 0.39).
+- A separately written integrator reproduced every key cell within one object, but the pre-registered T3 check
+  failed its control criterion on compute timeouts, so the results stay at T2.
+
+Results branches: envelope-results-47564761592 (A2), envelope-results-47573673458 (A8),
+t3-final-47661868965 (second integrator). Software DOI: from Zenodo for release v1.0.0 (added here once
+minted).
 
 ## How it works
 1. **Screen (T1):** JPL's close-approach table since 1957 is matched against every object that left Earth for
@@ -24,5 +44,7 @@ Author: Taj Sarin, Tempus Innovation Corp. Built with Claude (Anthropic). Code M
 
 ## Credits
 JPL SBDB and close-approach APIs; the Minor Planet Center (MPECs); GCAT by Jonathan McDowell; Bill Gray's
-Find_Orb and pseudo-MPECs; REBOUND and REBOUNDx; JPL DE421 via the skyfield-data package.
+Find_Orb, sat_id and pseudo-MPECs; REBOUND and REBOUNDx (Rein & Liu 2012); ASSIST (Holman et al. 2023) with
+JPL DE440 (Park et al. 2021) and sb441-n16; SciPy and jplephem for the independent integrator; JPL DE421 via
+the skyfield-data package.
 Prior work: Battle et al. 2024 (2020 SO), Hibberd 2025, ESA ASIPS, and the 2005 VL1 papers (see MISSION.md).
