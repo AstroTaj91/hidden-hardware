@@ -171,3 +171,18 @@ Why: the A2 run gave the clones the TRUE A/m (best case), and measured only sens
    - no object is missing.
    Otherwise the headline stays T2, and the cells that differ are reported.
 5. **Also reported, not pass marks:** the per-(object, class, mode) agreement of the recovered flag, and the median and 90th-percentile difference of the estimate's launch-day distance.
+
+## A10. T3 attempt 2: Cowell with the 16 big asteroids and Earth J2 (added 6 Dec 2026, before any A10 result)
+
+1. **Why:** A9 attempt 1 (run 47584996199) was VOID. Its method proof missed 1991 VG's 15 Mar 1975 JPL close approach by 10,572 km (limit 5,000 km); the other 15 approaches passed. Its object jobs were cancelled while running, and no object result from it was read (its combine step never ran).
+2. **Diagnosis, on method-proof data only** (JPL CAD approaches of the same three asteroids; no envelope object), `hh/diag_forces.py`, run 47589052455. ASSIST was run with each of its forces switched off in turn:
+   - without the 16 asteroids, 1991 VG's 1974 and 1975 approaches move by −2,568 and −9,999 km, matching Cowell's −2,715 and −10,572 km;
+   - without Earth's harmonics, 2011 UD21's 1978 and 1979 approaches move by +1,552 and −700 km, matching Cowell's +1,364 and −615 km.
+3. **Model change (hh/cowell.py, model "a10", now the default):**
+   - adds the 16 sb441-n16 asteroids as point masses, with positions read from sb441-n16.bsp by jplephem and DE441 GMs (the values ASSIST 1.2.3 carries; mapped in run 47589327235);
+   - adds Earth's J2 (1.08262545e-3, R = 6378.1366 km, pole along ICRF z).
+   - Still independent integration code: no REBOUND, REBOUNDx or ASSIST is imported. Shared with ASSIST: input ephemeris files and constants.
+   - Still left out: Earth J3–J4, the Sun's J2, planetary relativity.
+4. **Method proof:** unchanged from A9 item 2 (same three asteroids, every pre-epoch approach within 5,000 km). It is no longer blind for 1991 VG and 2011 UD21, because the fix was chosen after seeing their misses; this is stated in the paper.
+5. **Scope, sampling, budget and pass rule:** unchanged from A9 items 3–5 (25 objects, key cells, 600 s per particle, recovered count within 1 object and same colour in all 8 key cell-modes, control ≥ 95 %, no object missing).
+6. **Attempt 2 is final.** If the method proof fails again, or the pass rule fails, the paper's headline stays T2 and the T3 attempts are reported as they are. There is no attempt 3 for this paper.

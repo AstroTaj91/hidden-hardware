@@ -161,7 +161,7 @@ def combine(dirs, a8_csv, out):
              if np.isfinite(p["t3_est_km"]) and np.isfinite(p["a8_est_km"])]
     passed = (not missing and all(z["within_one"] and z["colour_same"] for z in cells.values())
               and ctl_ok >= 0.95 * len(ctl))
-    summary = {"verdict": "T3 PASS" if passed else "T3 FAIL", "missing_objects": missing, "cells": cells,
+    summary = {"verdict": "T3 PASS" if passed else "T3 FAIL", "cowell_model": os.environ.get("HH_COWELL_MODEL", "a10"), "missing_objects": missing, "cells": cells,
                "boolean_agreement": f"{agree}/{len(pairs)}", "control_recovered_cowell": f"{ctl_ok}/{len(ctl)}",
                "estimate_launch_day_km_absdiff_median": float(np.median(d_est)) if d_est else None,
                "estimate_launch_day_km_absdiff_p90": float(np.percentile(d_est, 90)) if d_est else None}
@@ -196,8 +196,8 @@ def cad_proof(out):
             print(f"{des:11s} {r['cd']}  JPL {float(r['dist']):.6f}  cowell {dist:.6f}  diff {diff:8.0f} km  "
                   f"{'ok' if good else 'FAIL'}", flush=True)
     Path(out).mkdir(parents=True, exist_ok=True)
-    (Path(out) / "cad_proof.json").write_text(json.dumps({"pass": ok, "rows": res}, indent=1))
-    print("CAD method proof:", "PASS" if ok else "FAIL")
+    (Path(out) / "cad_proof.json").write_text(json.dumps({"pass": ok, "cowell_model": c.model, "rows": res}, indent=1))
+    print(f"CAD method proof ({c.model}):", "PASS" if ok else "FAIL")
     return ok
 
 
