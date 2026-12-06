@@ -118,7 +118,7 @@ def run_object(k, a8_csv, out, workers):
     Path(out).mkdir(parents=True, exist_ok=True)
     (Path(out) / f"t3_{k:02d}.json").write_text(json.dumps(res, indent=1))
     print(json.dumps({"k": k, "jcat": jcat, "years_back": round(res["years_back"], 1),
-                      "control_km": round(dist[0]), "seconds": round(res["seconds"])}), flush=True)
+                      "control_km": round(dist[0]) if np.isfinite(dist[0]) else None, "seconds": round(res["seconds"])}), flush=True)
 
 
 def combine(dirs, a8_csv, out):
