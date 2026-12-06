@@ -1,0 +1,128 @@
+{
+ "verdict": "T3 FAIL",
+ "cowell_model": "a10",
+ "missing_objects": [
+  [
+   "D00089",
+   2439082.5
+  ],
+  [
+   "D00241",
+   2440373.5
+  ],
+  [
+   "D00312",
+   2440687.5
+  ],
+  [
+   "D00375",
+   2441103.5
+  ],
+  [
+   "D00603",
+   2443733.5
+  ],
+  [
+   "D00677",
+   2447653.5
+  ],
+  [
+   "D00709",
+   2449556.5
+  ],
+  [
+   "D00734",
+   2450426.5
+  ],
+  [
+   "D00991",
+   2450740.5
+  ],
+  [
+   "D00286",
+   2452809.5
+  ],
+  [
+   "D00848",
+   2454126.5
+  ]
+ ],
+ "cells": {
+  "year|with_srp|30-67": {
+   "n": 11,
+   "a8_recovered": 10,
+   "t3_recovered": 9,
+   "a8_colour": "green",
+   "t3_colour": "green",
+   "within_one": true,
+   "colour_same": true
+  },
+  "year|srp_fitted|30-67": {
+   "n": 11,
+   "a8_recovered": 7,
+   "t3_recovered": 7,
+   "a8_colour": "amber",
+   "t3_colour": "amber",
+   "within_one": true,
+   "colour_same": true
+  },
+  "multi-year|with_srp|30-67": {
+   "n": 11,
+   "a8_recovered": 10,
+   "t3_recovered": 9,
+   "a8_colour": "green",
+   "t3_colour": "green",
+   "within_one": true,
+   "colour_same": true
+  },
+  "multi-year|srp_fitted|30-67": {
+   "n": 11,
+   "a8_recovered": 9,
+   "t3_recovered": 8,
+   "a8_colour": "green",
+   "t3_colour": "amber",
+   "within_one": true,
+   "colour_same": false
+  },
+  "year|with_srp|15-30": {
+   "n": 3,
+   "a8_recovered": 3,
+   "t3_recovered": 3,
+   "a8_colour": "amber",
+   "t3_colour": "amber",
+   "within_one": true,
+   "colour_same": true
+  },
+  "year|srp_fitted|15-30": {
+   "n": 3,
+   "a8_recovered": 2,
+   "t3_recovered": 2,
+   "a8_colour": "amber",
+   "t3_colour": "amber",
+   "within_one": true,
+   "colour_same": true
+  },
+  "multi-year|with_srp|15-30": {
+   "n": 3,
+   "a8_recovered": 3,
+   "t3_recovered": 3,
+   "a8_colour": "amber",
+   "t3_colour": "amber",
+   "within_one": true,
+   "colour_same": true
+  },
+  "multi-year|srp_fitted|15-30": {
+   "n": 3,
+   "a8_recovered": 3,
+   "t3_recovered": 3,
+   "a8_colour": "amber",
+   "t3_colour": "amber",
+   "within_one": true,
+   "colour_same": true
+  }
+ },
+ "boolean_agreement": "53/56",
+ "control_recovered_cowell": "13/14",
+ "estimate_launch_day_km_absdiff_median": 1.475737950519033,
+ "estimate_launch_day_km_absdiff_p90": 42.75612450269983
+}
