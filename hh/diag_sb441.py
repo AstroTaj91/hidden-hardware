@@ -6,7 +6,7 @@ import assist
 
 AU = 149597870.7
 k = SPK.open(os.environ["HH_EPH_ASTEROIDS"])
-print("comments head:", k.comments()[:400].replace("\n", " | "))
+print("COMMENTS:", k.comments().replace("\n", " | "))
 de = SPK.open(os.environ["HH_DE440_SPK"])
 jd = 2451545.0
 sun_ssb = de[0, 10].compute(jd)
@@ -20,6 +20,8 @@ for i in range(40):
         break
     parts[i] = (np.array([p.x, p.y, p.z]), p.m)
 for seg in k.segments:
+    if not (seg.start_jd <= jd <= seg.end_jd):
+        continue
     r = np.asarray(seg.compute(jd))[:3] / AU
     rb = r + (sun_ssb / AU if seg.center == 10 else 0)
     best = min(parts, key=lambda i: np.linalg.norm(parts[i][0] - rb))
