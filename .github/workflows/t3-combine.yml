@@ -20,6 +20,11 @@ defaults:
 env:
   PYTHONPATH: ${{ github.workspace }}
   GH_TOKEN: ${{ github.token }}
+  HH_BACKEND: assist
+  HH_COWELL_MODEL: a10
+  HH_EPH_PLANETS: ${{ github.workspace }}/eph/linux_p1550p2650.440
+  HH_EPH_ASTEROIDS: ${{ github.workspace }}/eph/sb441-n16.bsp
+  HH_DE440_SPK: ${{ github.workspace }}/eph/de440s.bsp
 jobs:
   combine:
     runs-on: ubuntu-latest
@@ -29,14 +34,24 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pyyaml
-      - run: sudo mkdir -p /home/claude/eph
+      - uses: actions/cache/restore@v4
+        with:
+          path: eph
+          fail-on-cache-miss: true
+          key: eph-v1-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
+      - run: sudo mkdir -p /home/claude/eph && sudo cp eph/de421.bsp /home/claude/eph/de421.bsp
       - name: Gather result files
         run: |
           git show "origin/${{ inputs.a8_branch }}:results/envelope/objects.csv" > a8_objects.csv
           mkdir -p in/a2 in/a11
           gh run download ${{ inputs.attempt2_run }} -p 't3-obj-*' -D in/a2
           gh run download ${{ inputs.attempt2_run }} -n t3-cad -D in/cad
-          for r in ${{ inputs.finish_runs }}; do gh run download $r -n t3-finish-objects -D in/a11/$r; done
+          for r in ${{ inputs.finish_runs }}; do gh run download $r -p 't3-part-*' -D parts/$r; done
+          ks=$(find parts -name 'part_*.json' -printf '%f\n' | sed -E 's/part_0*([0-9]+)_.*/\1/' | sort -nu)
+          echo "A11 objects to merge: $ks"
+          for k in $ks; do
+            python -m hh.t3_check --merge $k --parts-dirs $(find parts -mindepth 2 -maxdepth 2 -type d) --a8 a8_objects.csv --out in/a11/$k
+          done
           find in -name 't3_*.json' | sort
       - name: Combine (A9 item 4 rule)
         run: |
