@@ -59,6 +59,16 @@ jobs:
           dirs=$(find in -name 't3_*.json' -printf '%h\n' | sort -u)
           python -m hh.t3_check --combine $dirs --a8 a8_objects.csv --out results/t3-final 2>&1 | tee results/t3-final/combine.log || true
           cp in/cad/cad_proof.json results/t3-final/ 2>/dev/null || true
+      - name: Timeout table (information only, not part of the pass rule)
+        run: |
+          python3 - <<'PY' | tee results/t3-final/timeouts.txt
+          import glob, json, math
+          for f in sorted(glob.glob("in/**/t3_*.json", recursive=True)):
+              r = json.load(open(f))
+              c = r["control_km"]
+              cells = " ".join(f"{k}:{v['n_timeout']}to/{v['frac_depart']:.2f}" for k, v in sorted(r["cells"].items()))
+              print(f"{r['jcat']} control={'TIMEOUT' if c is None or (isinstance(c, float) and math.isnan(c)) else round(c)} {cells} <- {f}")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: t3-final, path: results/t3-final}
