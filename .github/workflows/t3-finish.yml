@@ -1,0 +1,104 @@
+name: t3-finish
+# PROTOCOL A11: finish the attempt-2 objects that ran out of job time, split into parts so no job hits the limit.
+# Same code path (hh/cowell.py model a10), same seeds, same 600 s per-particle budget. Results go to artifacts
+# t3-obj-<k> (same format as run 47589622074) and to branch t3-finish-<run_id>, never main.
+on:
+  workflow_dispatch:
+    inputs:
+      objects:
+        description: "JSON list of object indices"
+        default: "[0, 6, 7, 9, 13, 15, 19]"
+      n_parts:
+        description: "parts per object"
+        default: "8"
+      a8_branch:
+        default: "envelope-results-47573673458"
+permissions:
+  contents: write
+defaults:
+  run:
+    shell: bash
+env:
+  HH_BACKEND: assist
+  HH_COWELL_MODEL: a10
+  HH_EPH_PLANETS: ${{ github.workspace }}/eph/linux_p1550p2650.440
+  HH_EPH_ASTEROIDS: ${{ github.workspace }}/eph/sb441-n16.bsp
+  HH_DE440_SPK: ${{ github.workspace }}/eph/de440s.bsp
+  PYTHONPATH: ${{ github.workspace }}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - id: m
+        run: |
+          git show "origin/${{ inputs.a8_branch }}:results/envelope/objects.csv" > a8_objects.csv
+          python3 -c "import json,sys;o=json.loads('${{ inputs.objects }}');n=int('${{ inputs.n_parts }}');print('matrix='+json.dumps([{'k':k,'p':p} for k in o for p in range(n)]))" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with: {name: a8-objects, path: a8_objects.csv}
+
+  parts:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pyyaml
+      - uses: actions/cache/restore@v4
+        with:
+          path: eph
+          fail-on-cache-miss: true
+          key: eph-v1-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
+      - run: sudo mkdir -p /home/claude/eph && sudo cp eph/de421.bsp /home/claude/eph/de421.bsp
+      - uses: actions/download-artifact@v4
+        with: {name: a8-objects}
+      - name: Object ${{ matrix.k }} part ${{ matrix.p }}
+        run: python -m hh.t3_check --object ${{ matrix.k }} --part ${{ matrix.p }} --n-parts ${{ inputs.n_parts }} --a8 a8_objects.csv --out results/parts --workers 4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "t3-part-${{ matrix.k }}-${{ matrix.p }}", path: results/parts}
+
+  merge:
+    if: ${{ always() && needs.plan.result == 'success' }}
+    needs: [plan, parts]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pyyaml
+      - run: sudo mkdir -p /home/claude/eph
+      - uses: actions/download-artifact@v4
+        with: {pattern: "t3-part-*", path: parts}
+      - uses: actions/download-artifact@v4
+        with: {name: a8-objects}
+      - name: Merge parts into one result per object
+        run: |
+          mkdir -p results/objects
+          for k in $(python3 -c "import json;print(' '.join(map(str,json.loads('${{ inputs.objects }}'))))"); do
+            python -m hh.t3_check --merge $k --parts-dirs parts/* --a8 a8_objects.csv --out results/objects/$k 2>&1 | tee -a merge.log || echo "object $k: merge FAILED" | tee -a merge.log
+          done
+          cp merge.log results/
+      - name: Upload each object as t3-obj-<k>
+        uses: actions/upload-artifact@v4
+        with: {name: t3-finish-objects, path: results}
+      - name: Commit to branch t3-finish-<run_id>
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          B="t3-finish-${{ github.run_id }}"
+          git checkout -B "$B"
+          mkdir -p results/t3-finish && cp -r results/objects results/merge.log results/t3-finish/ 2>/dev/null || true
+          git add -f results/t3-finish
+          git commit -m "A11 finish run ${{ github.run_id }}: objects ${{ inputs.objects }}" || true
+          git push -f origin "$B"

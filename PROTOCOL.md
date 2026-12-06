@@ -186,3 +186,15 @@ Why: the A2 run gave the clones the TRUE A/m (best case), and measured only sens
 4. **Method proof:** unchanged from A9 item 2 (same three asteroids, every pre-epoch approach within 5,000 km). It is no longer blind for 1991 VG and 2011 UD21, because the fix was chosen after seeing their misses; this is stated in the paper.
 5. **Scope, sampling, budget and pass rule:** unchanged from A9 items 3–5 (25 objects, key cells, 600 s per particle, recovered count within 1 object and same colour in all 8 key cell-modes, control ≥ 95 %, no object missing).
 6. **Attempt 2 is final.** If the method proof fails again, or the pass rule fails, the paper's headline stays T2 and the T3 attempts are reported as they are. There is no attempt 3 for this paper.
+
+## A11. Finishing attempt 2's timed-out objects (added 6 Dec 2026, 07:54 UTC, before any attempt-2 comparison was opened)
+
+1. **What happened:** in attempt 2 (run 47589622074) the method proof passed, but 7 object jobs (0, 6, 7, 9, 13, 15, 19) hit GitHub's 350-minute job limit and were cancelled with no result. By A9 item 4 (no object missing), attempt 2 fails as run. The cause is compute time: the a10 model is about 3 times slower than planned, and one job held about 405 particles.
+2. **Decision:** Taj chose to finish the missing objects rather than accept T2. He chose before anyone had opened t3_summary.json, t3_pairs.json or any per-object result from attempt 2, so the choice cannot depend on the results. **This is a disclosed deviation from A10 item 6 ("attempt 2 is final"), and the paper states it.**
+3. **What is rerun:** every attempt-2 object that has no result file. That means the 7 above, and any of objects 20, 22, 23 and 24 that also end without a result. Objects with a result file are not rerun.
+4. **What does not change:**
+   - the code path (hh/cowell.py model a10, hh/t3_check.py job list), seeds, particles and sample grid;
+   - the 600 s per-particle budget, where a timeout counts as not recovered;
+   - the recovery rule and the A9 item 4 pass rule.
+5. **Only the bookkeeping changes:** each object's particles are split into 8 interleaved parts (particle i goes to part i mod 8), each run as its own job (workflow t3-finish.yml). The parts are merged into the same t3_KK.json format (hh/t3_check.py --merge). A test shows that split-then-merge gives exactly the same result as a single run. The merge refuses an object if any particle is missing or appears twice.
+6. **Final verdict:** one combine over all 25 objects, taking attempt 2's result files for the objects that finished and the A11 files for the rest, with the A9 item 4 rule unchanged. If any object still has no result, the check fails and the headline stays T2. There is no further rerun.

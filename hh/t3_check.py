@@ -86,10 +86,10 @@ def rebuild(jcat, dep_jd):
     return dep, ep, states, layout, fb
 
 
-def run_object(k, a8_csv, out, workers):
+def build_jobs(k, a8_csv):
+    """The particle jobs of key object k, in a fixed order (control first), and their keys."""
     rows = a8_rows(a8_csv)
     jcat, dep_jd = key_objects(rows)[k]
-    t0 = time.time()
     dep, ep, states, layout, fb = rebuild(jcat, dep_jd)
     a8_ep = {float(r["disc_jd"]) for r in rows if r["jcat"] == jcat and abs(float(r["dep_jd"]) - dep_jd) < 1e-6}
     if not any(abs(ep - e) < 1e-6 for e in a8_ep):
@@ -103,10 +103,13 @@ def run_object(k, a8_csv, out, workers):
             for j in range(s, s + 1 + N_CLONES):
                 beta = E.BETA if mode == "with_srp" else fb[j]
                 jobs.append((ep, *states[j], beta, dep["jd"], win)); keys.append((cls, mode, j - s))
-    with Pool(workers) as p:
-        dist = p.map(_job, jobs, chunksize=4)
+    return jcat, dep_jd, ep, jobs, keys
+
+
+def finish_object(k, jcat, dep_jd, ep, keys, dist, seconds, out, extra=None):
     res = {"jcat": jcat, "dep_jd": dep_jd, "disc_jd": ep, "years_back": (ep - dep_jd) / 365.25,
-           "control_km": dist[0], "cells": {}, "seconds": time.time() - t0}
+           "control_km": dist[0], "cells": {}, "seconds": seconds}
+    res.update(extra or {})
     for cls in KEY_CLASSES:
         for mode in KEY_MODES:
             d = np.array([x for kk, x in zip(keys, dist) if kk[0] == cls and kk[1] == mode])
@@ -118,7 +121,53 @@ def run_object(k, a8_csv, out, workers):
     Path(out).mkdir(parents=True, exist_ok=True)
     (Path(out) / f"t3_{k:02d}.json").write_text(json.dumps(res, indent=1))
     print(json.dumps({"k": k, "jcat": jcat, "years_back": round(res["years_back"], 1),
-                      "control_km": round(dist[0]) if np.isfinite(dist[0]) else None, "seconds": round(res["seconds"])}), flush=True)
+                      "control_km": round(dist[0]) if np.isfinite(dist[0]) else None,
+                      "seconds": round(seconds)}), flush=True)
+    return res
+
+
+def run_object(k, a8_csv, out, workers):
+    t0 = time.time()
+    jcat, dep_jd, ep, jobs, keys = build_jobs(k, a8_csv)
+    with Pool(workers) as p:
+        dist = p.map(_job, jobs, chunksize=4)
+    return finish_object(k, jcat, dep_jd, ep, keys, dist, time.time() - t0, out)
+
+
+def run_part(k, part, n_parts, a8_csv, out, workers):
+    """PROTOCOL A11: particles i with i % n_parts == part (same jobs, same code, same seeds)."""
+    t0 = time.time()
+    jcat, dep_jd, ep, jobs, keys = build_jobs(k, a8_csv)
+    idx = [i for i in range(len(jobs)) if i % n_parts == part]
+    with Pool(workers) as p:
+        dist = p.map(_job, [jobs[i] for i in idx], chunksize=1)
+    Path(out).mkdir(parents=True, exist_ok=True)
+    (Path(out) / f"part_{k:02d}_{part:02d}.json").write_text(json.dumps(
+        {"k": k, "jcat": jcat, "part": part, "n_parts": n_parts, "n_jobs": len(jobs), "indices": idx,
+         "dist": [float(x) for x in dist], "seconds": time.time() - t0}))
+    print(json.dumps({"k": k, "part": part, "n": len(idx), "seconds": round(time.time() - t0)}), flush=True)
+
+
+def merge_parts(k, part_dirs, a8_csv, out):
+    """PROTOCOL A11: join an object's parts into the same t3_KK.json run_object writes; every particle once."""
+    jcat, dep_jd, ep, jobs, keys = build_jobs(k, a8_csv)
+    dist, secs, seen = [None] * len(jobs), 0.0, set()
+    files = sorted(f for d in part_dirs for f in Path(d).glob(f"part_{k:02d}_*.json"))
+    n_parts = None
+    for f in files:
+        p = json.loads(f.read_text())
+        if p["n_jobs"] != len(jobs) or p["jcat"] != jcat:
+            raise SystemExit(f"{f}: built for a different job list")
+        n_parts = p["n_parts"]
+        for i, x in zip(p["indices"], p["dist"]):
+            if i in seen:
+                raise SystemExit(f"particle {i} of object {k} appears twice")
+            seen.add(i); dist[i] = x
+        secs += p["seconds"]
+    missing = [i for i, x in enumerate(dist) if x is None]
+    if missing:
+        raise SystemExit(f"object {k}: {len(missing)} particles missing (parts found: {len(files)})")
+    return finish_object(k, jcat, dep_jd, ep, keys, dist, secs, out, {"a11_parts": n_parts})
 
 
 def combine(dirs, a8_csv, out):
@@ -210,7 +259,17 @@ def main(argv=None):
     ap.add_argument("--a8")
     ap.add_argument("--out", default="results/t3")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--part", type=int)
+    ap.add_argument("--n-parts", type=int)
+    ap.add_argument("--merge", type=int, help="object index whose parts to merge (A11)")
+    ap.add_argument("--parts-dirs", nargs="+")
     x = ap.parse_args(argv)
+    if x.merge is not None:
+        merge_parts(x.merge, x.parts_dirs, x.a8, x.out)
+        return
+    if x.object is not None and x.part is not None:
+        run_part(x.object, x.part, x.n_parts, x.a8, x.out, x.workers)
+        return
     if x.cad:
         raise SystemExit(0 if cad_proof(x.out) else 1)
     if x.list:
