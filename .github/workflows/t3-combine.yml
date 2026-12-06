@@ -1,0 +1,58 @@
+name: t3-combine
+# PROTOCOL A11 item 6: one final combine over all 25 objects, from attempt 2's result files (run 47589622074)
+# and the A11 finish run(s). The A9 item 4 pass rule is unchanged. Results to branch t3-final-<run_id>.
+on:
+  workflow_dispatch:
+    inputs:
+      finish_runs:
+        description: "space-separated t3-finish run ids"
+        required: true
+      attempt2_run:
+        default: "47589622074"
+      a8_branch:
+        default: "envelope-results-47573673458"
+permissions:
+  contents: write
+  actions: read
+defaults:
+  run:
+    shell: bash
+env:
+  PYTHONPATH: ${{ github.workspace }}
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  combine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install rebound==4.6.0 reboundx==4.6.2 assist==1.2.3 jplephem numpy scipy pyyaml
+      - run: sudo mkdir -p /home/claude/eph
+      - name: Gather result files
+        run: |
+          git show "origin/${{ inputs.a8_branch }}:results/envelope/objects.csv" > a8_objects.csv
+          mkdir -p in/a2 in/a11
+          gh run download ${{ inputs.attempt2_run }} -p 't3-obj-*' -D in/a2
+          gh run download ${{ inputs.attempt2_run }} -n t3-cad -D in/cad
+          for r in ${{ inputs.finish_runs }}; do gh run download $r -n t3-finish-objects -D in/a11/$r; done
+          find in -name 't3_*.json' | sort
+      - name: Combine (A9 item 4 rule)
+        run: |
+          mkdir -p results/t3-final
+          dirs=$(find in -name 't3_*.json' -printf '%h\n' | sort -u)
+          python -m hh.t3_check --combine $dirs --a8 a8_objects.csv --out results/t3-final 2>&1 | tee results/t3-final/combine.log || true
+          cp in/cad/cad_proof.json results/t3-final/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: t3-final, path: results/t3-final}
+      - name: Commit to branch t3-final-<run_id>
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          B="t3-final-${{ github.run_id }}"
+          git checkout -B "$B"
+          git add -f results/t3-final
+          git commit -m "A11 final T3 combine: attempt 2 run ${{ inputs.attempt2_run }} + finish runs ${{ inputs.finish_runs }}" || true
+          git push -f origin "$B"

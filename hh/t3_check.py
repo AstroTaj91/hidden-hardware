@@ -173,11 +173,14 @@ def merge_parts(k, part_dirs, a8_csv, out):
 def combine(dirs, a8_csv, out):
     rows = a8_rows(a8_csv)
     keys = key_objects(rows)
-    t3 = {}
+    t3, src = {}, {}
     for d in dirs:
         for f in Path(d).glob("t3_*.json"):
             r = json.loads(f.read_text())
-            t3[(r["jcat"], r["dep_jd"])] = r
+            key = (r["jcat"], r["dep_jd"])
+            if key in t3:
+                raise SystemExit(f"object {key} has two result files: {src[key]} and {f}")
+            t3[key], src[key] = r, str(f)
     missing = [k for k in keys if k not in t3]
     a8 = {(r["jcat"], float(r["dep_jd"]), r["class"], r["mode"]): r for r in rows}
     cells, pairs = {}, []
@@ -211,6 +214,7 @@ def combine(dirs, a8_csv, out):
     passed = (not missing and all(z["within_one"] and z["colour_same"] for z in cells.values())
               and ctl_ok >= 0.95 * len(ctl))
     summary = {"verdict": "T3 PASS" if passed else "T3 FAIL", "cowell_model": os.environ.get("HH_COWELL_MODEL", "a10"), "missing_objects": missing, "cells": cells,
+               "sources": {f"{k[0]}|{k[1]}": v for k, v in src.items()},
                "boolean_agreement": f"{agree}/{len(pairs)}", "control_recovered_cowell": f"{ctl_ok}/{len(ctl)}",
                "estimate_launch_day_km_absdiff_median": float(np.median(d_est)) if d_est else None,
                "estimate_launch_day_km_absdiff_p90": float(np.percentile(d_est, 90)) if d_est else None}
