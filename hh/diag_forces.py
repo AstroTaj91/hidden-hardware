@@ -15,9 +15,11 @@ def cad(des, dmin="1957-10-04"):
 FULL = list(I._ASSIST_FORCES)
 VARIANTS = [("full", FULL)] + [("no " + f, [g for g in FULL if g != f]) for f in FULL if f not in ("SUN", "PLANETS")]
 
-for des in (sys.argv[1:] or ["1991 VG"]):
+for des in (sys.argv[1:] or ["1991 VG", "2014 WX202", "2011 UD21"]):
     d = I.sbdb(des); ep, st = I.cov_clones(d, 0)
     rows = [r for r in cad(des) if float(r["jd"]) < ep - 1]
+    if not rows:
+        print(f"== {des}: no approaches before epoch"); continue
     wins = [(float(r["jd"]) - 1, float(r["jd"]) + 1) for r in rows]
     print(f"== {des}: epoch JD {ep}, {len(rows)} approaches before epoch", flush=True)
     for name, forces in VARIANTS:

@@ -2,10 +2,6 @@ name: diag-forces
 # Diagnostic for the VOID A9 method proof: ASSIST with each force removed, on JPL CAD approaches only.
 on:
   workflow_dispatch:
-    inputs:
-      objects:
-        description: "designations"
-        default: "'1991 VG' '2014 WX202' '2011 UD21'"
 defaults:
   run:
     shell: bash
@@ -27,4 +23,4 @@ jobs:
           path: eph
           fail-on-cache-miss: true
           key: eph-v1-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
-      - run: eval python -m hh.diag_forces ${{ inputs.objects }}
+      - run: python -m hh.diag_forces
