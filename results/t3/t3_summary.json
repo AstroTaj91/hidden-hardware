@@ -1,0 +1,143 @@
+{
+ "verdict": "T3 FAIL",
+ "missing_objects": [
+  [
+   "D00089",
+   2439082.5
+  ],
+  [
+   "D00121",
+   2439363.5
+  ],
+  [
+   "D00122",
+   2439363.5
+  ],
+  [
+   "D00163",
+   2439657.5
+  ],
+  [
+   "D00231",
+   2440228.5
+  ],
+  [
+   "D00233",
+   2440233.5
+  ],
+  [
+   "D00241",
+   2440373.5
+  ],
+  [
+   "D00312",
+   2440687.5
+  ],
+  [
+   "D00360",
+   2440990.5
+  ],
+  [
+   "D00375",
+   2441103.5
+  ],
+  [
+   "D00382",
+   2441106.5
+  ],
+  [
+   "D00502",
+   2441903.5
+  ],
+  [
+   "D00600",
+   2443733.5
+  ],
+  [
+   "D00603",
+   2443733.5
+  ],
+  [
+   "D00677",
+   2447653.5
+  ],
+  [
+   "D00678",
+   2447653.5
+  ],
+  [
+   "D00683",
+   2447822.5
+  ],
+  [
+   "D00701",
+   2448172.5
+  ],
+  [
+   "D00709",
+   2449556.5
+  ],
+  [
+   "D00734",
+   2450426.5
+  ],
+  [
+   "D00738",
+   2450740.5
+  ],
+  [
+   "D00991",
+   2450740.5
+  ],
+  [
+   "D00286",
+   2452809.5
+  ],
+  [
+   "D00848",
+   2454126.5
+  ]
+ ],
+ "cells": {
+  "year|with_srp|30-67": {
+   "n": 1,
+   "a8_recovered": 1,
+   "t3_recovered": 0,
+   "a8_colour": "amber",
+   "t3_colour": "red",
+   "within_one": true,
+   "colour_same": false
+  },
+  "year|srp_fitted|30-67": {
+   "n": 1,
+   "a8_recovered": 0,
+   "t3_recovered": 0,
+   "a8_colour": "red",
+   "t3_colour": "red",
+   "within_one": true,
+   "colour_same": true
+  },
+  "multi-year|with_srp|30-67": {
+   "n": 1,
+   "a8_recovered": 1,
+   "t3_recovered": 1,
+   "a8_colour": "amber",
+   "t3_colour": "amber",
+   "within_one": true,
+   "colour_same": true
+  },
+  "multi-year|srp_fitted|30-67": {
+   "n": 1,
+   "a8_recovered": 1,
+   "t3_recovered": 1,
+   "a8_colour": "amber",
+   "t3_colour": "amber",
+   "within_one": true,
+   "colour_same": true
+  }
+ },
+ "boolean_agreement": "3/4",
+ "control_recovered_cowell": "1/1",
+ "estimate_launch_day_km_absdiff_median": 28768.60395722212,
+ "estimate_launch_day_km_absdiff_p90": 48179.71986858314
+}

@@ -1,0 +1,50 @@
+[
+ {
+  "jcat": "D00668",
+  "cell": "year|with_srp|30-67",
+  "a8": true,
+  "t3": false,
+  "a8_frac": 0.05,
+  "t3_frac": 0.04,
+  "a8_est_km": 4358058.103784042,
+  "t3_est_km": 4309904.204598755,
+  "a8_control_km": 14954.456851376946,
+  "t3_control_km": 57317.22716828971
+ },
+ {
+  "jcat": "D00668",
+  "cell": "year|srp_fitted|30-67",
+  "a8": false,
+  "t3": false,
+  "a8_frac": 0.04,
+  "t3_frac": 0.04,
+  "a8_est_km": 4343880.602764318,
+  "t3_est_km": 4295689.816888608,
+  "a8_control_km": 14954.408175101544,
+  "t3_control_km": 57317.22716828971
+ },
+ {
+  "jcat": "D00668",
+  "cell": "multi-year|with_srp|30-67",
+  "a8": true,
+  "t3": true,
+  "a8_frac": 0.08,
+  "t3_frac": 0.08,
+  "a8_est_km": 201368.06240699728,
+  "t3_est_km": 191984.7536778408,
+  "a8_control_km": 14954.456851376946,
+  "t3_control_km": 57317.22716828971
+ },
+ {
+  "jcat": "D00668",
+  "cell": "multi-year|srp_fitted|30-67",
+  "a8": true,
+  "t3": true,
+  "a8_frac": 0.09,
+  "t3_frac": 0.09,
+  "a8_est_km": 203489.7831479222,
+  "t3_est_km": 194248.81800748062,
+  "a8_control_km": 14954.408175101544,
+  "t3_control_km": 57317.22716828971
+ }
+]

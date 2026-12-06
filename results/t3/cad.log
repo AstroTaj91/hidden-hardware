@@ -1,0 +1,17 @@
+1991 VG     1974-Aug-27 02:32  JPL 0.077223  cowell 0.077204  diff    -2715 km  ok
+1991 VG     1975-Mar-15 00:15  JPL 0.072446  cowell 0.072375  diff   -10572 km  FAIL
+1991 VG     1991-Dec-05 09:23  JPL 0.003064  cowell 0.003064  diff        1 km  ok
+1991 VG     1992-Apr-09 00:15  JPL 0.040732  cowell 0.040732  diff        2 km  ok
+2014 WX202  1979-Sep-02 00:16  JPL 0.002237  cowell 0.002237  diff        2 km  ok
+2014 WX202  1980-Apr-02 18:53  JPL 0.044608  cowell 0.044608  diff       -2 km  ok
+2014 WX202  1980-Dec-27 01:04  JPL 0.043989  cowell 0.043989  diff       -8 km  ok
+2014 WX202  2013-Aug-25 15:53  JPL 0.091623  cowell 0.091623  diff        1 km  ok
+2014 WX202  2014-Jun-07 18:18  JPL 0.044700  cowell 0.044700  diff        0 km  ok
+2011 UD21   1978-May-20 08:42  JPL 0.006369  cowell 0.006379  diff     1364 km  ok
+2011 UD21   1979-Oct-09 22:50  JPL 0.031706  cowell 0.031702  diff     -615 km  ok
+2011 UD21   2009-May-20 07:41  JPL 0.016437  cowell 0.016437  diff       -2 km  ok
+2011 UD21   2010-Apr-06 17:15  JPL 0.036557  cowell 0.036557  diff        3 km  ok
+2011 UD21   2010-Jul-04 21:18  JPL 0.031578  cowell 0.031578  diff        2 km  ok
+2011 UD21   2011-Jan-13 17:33  JPL 0.051469  cowell 0.051469  diff       -1 km  ok
+2011 UD21   2011-Oct-13 14:52  JPL 0.004880  cowell 0.004880  diff        0 km  ok
+CAD method proof: FAIL
