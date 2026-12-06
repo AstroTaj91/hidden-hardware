@@ -345,3 +345,36 @@ The envelope builder (Sonnet) added a zero-error control: the exact truth orbit,
 - **A8(a):** not all four cells green, so the verdict is NARROWED. Multi-year arcs trace back to 67 yr under a realistic A/m fit; 1-yr arcs trace back to 30 yr; beyond 30 yr, a 1-yr arc needs A/m known better than 10 %.
 - **A8(b):** false alarms 0 of 1,190 decoy dates in every cell and every mode: SPECIFIC. Limit: random decoy dates rarely fall on any real Earth encounter, so this does not test a launch that coincides with a different real encounter.
 - **Kill Swarm:** p1-m11-envelope-realistic (p_kill 0.45) resolved KILLED (identifiability; the year 30–67 yr cell, borderline at n = 15).
+
+## 16. T3 independent-integrator check (A9 to A11), 6 Dec 2026: FAIL by the pre-registered rule; headline stays T2
+
+- **Attempt 1 (A9, run 47584996199): VOID.** The Cowell/DOP853 method proof missed 1991 VG's 1975 JPL close approach by 10,572 km (limit 5,000 km). A force-by-force ASSIST diagnostic (run 47589052455, close-approach data only) traced the miss to the 16 big asteroids and a smaller offset to Earth's J2.
+- **Attempt 2 (A10, run 47589622074):**
+  - Cowell model a10 adds the 16 asteroids and Earth J2. This fix was chosen after seeing the method-proof misses, and that is disclosed.
+  - Method proof PASSED: 16/16 approaches, worst 89 km.
+  - 11 of 25 object jobs hit GitHub's 350-minute job limit.
+- **A11 (Taj's choice, made before any comparison was opened):** the 11 timed-out objects were rerun in 8 parts each, with the same code, seeds, budget and rule (runs 47625273438 and 47636574331, 88 parts, all succeeded). The merge failed in those runs (no ephemeris loaded) and was redone inside the final combine. This is a disclosed deviation from A10's "final" clause.
+- **Final combine (run 47661868965, branch t3-final-47661868965; repeated with a timeout table in run 47662133737, same verdict):**
+  - No object missing.
+  - All 8 key cell-modes: recovered counts within 1 object of ASSIST and the same colour.
+
+| cell | ASSIST (A8) | Cowell a10 |
+|---|---|---|
+| year, true A/m, 15–30 yr | 10/10 green | 10/10 green |
+| year, true A/m, 30–67 yr | 14/15 green | 13/15 green |
+| year, fitted A/m, 15–30 yr | 9/10 green | 9/10 green |
+| year, fitted A/m, 30–67 yr | 11/15 amber | 11/15 amber |
+| multi-year, true A/m, 15–30 yr | 10/10 green | 10/10 green |
+| multi-year, true A/m, 30–67 yr | 14/15 green | 13/15 green |
+| multi-year, fitted A/m, 15–30 yr | 10/10 green | 9/10 green |
+| multi-year, fitted A/m, 30–67 yr | 13/15 green | 12/15 green |
+
+- **Other numbers:**
+  - Object-level agreement: 96/100.
+  - Launch-day distance of the estimate: Cowell minus ASSIST, median 0.8 km, 90th percentile 24 km.
+- **Why it FAILS:** the zero-error control was recovered for only 23/25 objects; the rule needs at least 95%, which means 24. Both misses (D00163 and D00375) were 600 s per-particle timeouts. ASSIST put both controls about 15,000 km from Earth on launch day.
+- **Information only, not a pass mark:**
+  - 1,979 of about 10,000 clone integrations (about 20%) timed out in Cowell a10, and a timeout counts as not recovered.
+  - All 4 object-level disagreements sit in cells with timeouts. The largest is D00991, multi-year fitted A/m: 97/100 clones timed out, 0.03 vs ASSIST's 1.00.
+  - No disagreement was found that is not tied to timeouts. That is not a pass, and it is not reported as one.
+- **Paper wording:** "A separately written Cowell integrator reproduces every key cell of the map (within one object, same colour), but the pre-registered T3 check failed its control criterion because 2 of 25 control integrations exceeded the compute budget; results are reported at T2." There is no further rerun (A11 item 6).
