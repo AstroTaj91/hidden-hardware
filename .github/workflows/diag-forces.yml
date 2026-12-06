@@ -9,6 +9,7 @@ env:
   HH_BACKEND: assist
   HH_EPH_PLANETS: ${{ github.workspace }}/eph/linux_p1550p2650.440
   HH_EPH_ASTEROIDS: ${{ github.workspace }}/eph/sb441-n16.bsp
+  HH_DE440_SPK: ${{ github.workspace }}/eph/de440s.bsp
   PYTHONPATH: ${{ github.workspace }}
 jobs:
   diag:
@@ -23,4 +24,6 @@ jobs:
           path: eph
           fail-on-cache-miss: true
           key: eph-v1-ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/linux_p1550p2650.440-ssd.jpl.nasa.gov/ftp/eph/small_bodies/asteroids_de441/sb441-n16.bsp-naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp-de421.bsp
+      - run: python -m hh.diag_sb441
       - run: python -m hh.diag_forces
+        if: false
