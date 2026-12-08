@@ -1,5 +1,7 @@
 # Hidden Hardware
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24915154.svg)](https://doi.org/10.5281/zenodo.24915154)
+
 **OPERATION ZEUS, Mission 11.** Are some "asteroids" in today's catalogue really spent rocket stages or
 dead spacecraft? This repo sweeps the near-Earth asteroid catalogue against the historical record of escape
 launches, to find out.
@@ -14,7 +16,8 @@ are in [PROTOCOL.md](PROTOCOL.md), amendments A0–A11; the plan and run log are
 Sarin, T. 2026, *How far back can a lost rocket stage be traced? A pre-registered injection-recovery map, and
 an open pipeline for testing near-Earth objects against launch records*, preprint version 1:
 [paper/Sarin2026_hidden_hardware_v1.pdf](paper/Sarin2026_hidden_hardware_v1.pdf). Figures in
-[paper/figures](paper/figures).
+[paper/figures](paper/figures). Zenodo: [doi:10.5281/zenodo.24915551](https://doi.org/10.5281/zenodo.24915551)
+(all versions: [10.5281/zenodo.24915550](https://doi.org/10.5281/zenodo.24915550)).
 
 **In short (T2, simulation):**
 - With the sunlight-pressure term fitted to 10 %, 10/10 and 13/15 synthetic stages with multi-year arcs, and
@@ -26,8 +29,9 @@ an open pipeline for testing near-Earth objects against launch records*, preprin
   failed its control criterion on compute timeouts, so the results stay at T2.
 
 Results branches: envelope-results-47564761592 (A2), envelope-results-47573673458 (A8),
-t3-final-47661868965 (second integrator). Software DOI: from Zenodo for release v1.0.0 (added here once
-minted).
+t3-final-47661868965 (second integrator). Software DOI for release v1.0.0:
+[doi:10.5281/zenodo.24915155](https://doi.org/10.5281/zenodo.24915155) (all versions:
+[10.5281/zenodo.24915154](https://doi.org/10.5281/zenodo.24915154)).
 
 ## How it works
 1. **Screen (T1):** JPL's close-approach table since 1957 is matched against every object that left Earth for
